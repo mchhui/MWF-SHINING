@@ -31,7 +31,9 @@ import com.modularwarfare.client.handler.ClientTickHandler;
 import com.modularwarfare.client.handler.DecalDrawer;
 import com.modularwarfare.client.handler.KeyInputHandler;
 import com.modularwarfare.client.handler.RenderGuiHandler;
+import com.modularwarfare.client.handler.SensitivityHandler;
 import com.modularwarfare.client.handler.SmoothSwingTicker;
+import com.modularwarfare.client.handler.StunPotionClientHandler;
 import com.modularwarfare.client.input.HudHoldUtil;
 import com.modularwarfare.client.killchat.KillFeedManager;
 import com.modularwarfare.client.killchat.KillFeedRender;
@@ -135,7 +137,6 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 import static com.modularwarfare.ModularWarfare.contentPacks;
-import com.modularwarfare.client.handler.SensitivityHandler;
 import com.modularwarfare.common.entity.EntityCustomFire;
 import com.modularwarfare.client.sound.DSSoundSystem;
 import safx.client.particle.SAFX;
@@ -157,6 +158,8 @@ public class ClientProxy extends CommonProxy {
 
     public static ScopeUtils scopeUtils;
     public static FlashSystem flashImage;
+
+    private final StunPotionClientHandler stunPotionClientHandler = new StunPotionClientHandler();
 
     public static ItemLight itemLight = new ItemLight("light");
 
@@ -1053,7 +1056,18 @@ public class ClientProxy extends CommonProxy {
         MinecraftForge.EVENT_BUS.register(new OBBPlayerManager());
         MinecraftForge.EVENT_BUS.register(new GunTransformHUD());
         MinecraftForge.EVENT_BUS.register(new RenderGuiHandler());
+        MinecraftForge.EVENT_BUS.register(stunPotionClientHandler);
         KeyInputHandler.registerKeys();
+    }
+
+    @Override
+    public void applyStunClientEffect(EntityLivingBase entity, int amplifier) {
+        stunPotionClientHandler.applyEffect(entity, amplifier);
+    }
+
+    @Override
+    public void removeStunClientEffect(EntityLivingBase entity) {
+        stunPotionClientHandler.removeEffect(entity);
     }
 
 

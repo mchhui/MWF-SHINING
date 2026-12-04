@@ -241,6 +241,12 @@ public class CommonProxy {
     public void resetSens() {
     }
 
+    public void applyStunClientEffect(EntityLivingBase entity, int amplifier) {
+    }
+
+    public void removeStunClientEffect(EntityLivingBase entity) {
+    }
+
     public void playFlashSound(EntityPlayer player) {
     }
 }
