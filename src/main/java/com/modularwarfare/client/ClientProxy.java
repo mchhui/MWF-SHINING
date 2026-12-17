@@ -316,6 +316,34 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void load() {
         super.load();
+        // Only claim the vanilla right-hand fallback when the optional HE bridge is installed.
+        if (ModularWarfare.aniPlayer != null) {
+            try {
+                Class<?> elm = Class.forName("mchhui.he.feature.entitydisplay.EasyLivingModelHandler");
+                java.util.function.Predicate<EntityLivingBase> ownsHand = living -> {
+                    if (living.isDead || living.getHealth() <= 0) return false;
+                    net.minecraft.item.Item item = living.getHeldItemMainhand().getItem();
+                    if (!(item instanceof com.modularwarfare.common.guns.ItemGun)) return false;
+                    com.modularwarfare.common.guns.GunType type = ((com.modularwarfare.common.guns.ItemGun) item).type;
+                    return type != null && type.animationType == com.modularwarfare.common.guns.WeaponAnimationType.ENHANCED
+                            && type.enhancedModel != null && type.enhancedModel.isAnimReady();
+                };
+                @SuppressWarnings("unchecked")
+                java.util.function.BiConsumer<int[], net.minecraft.util.ResourceLocation> sink =
+                        (java.util.function.BiConsumer<int[], net.minecraft.util.ResourceLocation>)
+                        elm.getField("captureMwfMesh").get(null);
+                elm.getField("rendersMwfMainHand").set(null, ownsHand);
+                mchhui.hegltf.DataMesh.elmDrawCallback = sink;
+                @SuppressWarnings("unchecked")
+                java.util.function.Predicate<net.minecraft.item.ItemStack> idle =
+                        (java.util.function.Predicate<net.minecraft.item.ItemStack>) elm.getField("reuseMwfIdle").get(null);
+                com.modularwarfare.client.fpp.enhanced.renderers.RenderGunEnhanced.elmIdleDraw = idle;
+            } catch (NoSuchFieldException oldEngine) {
+                // Older HE builds draw both attachments.
+            } catch (ReflectiveOperationException e) {
+                ModularWarfare.LOGGER.warn("Could not install HE hand renderer hook", e);
+            }
+        }
 
         renderHooks = new ClientRenderHooks();
         MinecraftForge.EVENT_BUS.register(renderHooks);

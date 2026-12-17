@@ -220,6 +220,23 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
     public static final int BULLET_MAX_RENDER = 256;
     private static float theata90 = (float) Math.toRadians(90);
     public static final HashSet<String> DEFAULT_EXCEPT = new HashSet<String>();
+    // One entry per renderer. The stack-dependent hide/show list is small;
+    // rebuilding the 1,024 numbered bullet/shell exclusions each frame is not.
+    private HashSet<String> lastHandParts;
+    private HashSet<String> lastHandMask;
+    private int defaultMaskSize;
+
+    private HashSet<String> firstPersonMask(HashSet<String> dynamic) {
+        if (lastHandMask == null || defaultMaskSize != DEFAULT_EXCEPT.size()
+                || !dynamic.equals(lastHandParts)) {
+            lastHandParts = dynamic;
+            lastHandMask = new HashSet<>(DEFAULT_EXCEPT);
+            lastHandMask.addAll(dynamic);
+            defaultMaskSize = DEFAULT_EXCEPT.size();
+        }
+        return lastHandMask;
+    }
+
     /** Scratch for merging same-MV gun part draws (selector/bullets/ammo). */
     private static final HashSet<String> GUN_PART_BATCH = new HashSet<String>();
     private static final HashMap<String, HashSet<String>> THIRD_EXCEPT_CACHE = new HashMap<String, HashSet<String>>();
@@ -932,14 +949,11 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                     }
                 }
             }
-            
-            
-            exceptParts.addAll(DEFAULT_EXCEPT);
         }
-        
-        HashSet<String> exceptPartsRendering=com.modularwarfare.api.ClientWeaponVisualAPI.applyPartVisibility(player, item, exceptParts);
-        
-        
+        // The visual API copies the baseline before applying per-holder overrides.
+        HashSet<String> exceptPartsRendering = com.modularwarfare.api.ClientWeaponVisualAPI.partVisibilityForRender(
+                player, item, isRenderHand0 ? firstPersonMask(exceptParts) : exceptParts);
+
         //model.updateAnimation(controller.getTime(),false);
         
         final ItemAttachment sightRendering=sight;
@@ -2361,6 +2375,9 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         drawThirdGun(renderPlayer, renderType, player, demoStack, sneakFlag, false);
     }
 
+    /** Dedicated ELM mount only. Players, equipped first-person models and firing animations stay live. */
+    public static java.util.function.Predicate<ItemStack> elmIdleDraw;
+
     private void drawThirdGun(RenderLivingBase renderPlayer, RenderType renderType, EntityLivingBase player,
             ItemStack demoStack, boolean sneakFlag, boolean frozenIdle) {
         if (!(demoStack.getItem() instanceof ItemGun))
@@ -2397,6 +2414,8 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         final EnhancedStateMachine anim = frozenIdle ? null
                 : ClientRenderHooks.getEnhancedAnimMachine(player);
         if (frozenIdle) {
+            if (atomicFill && !atomicShadowOnly && player == null && renderPlayer == null && !sneakFlag
+                    && renderType == RenderType.PLAYER && elmIdleDraw != null && elmIdleDraw.test(demoStack)) return;
             applyThirdIdleCached(model, config, demoStack);
         } else if (player != null) {
             applyThirdPersonGunAnimSync(model, player);
@@ -2404,7 +2423,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
             model.updateAnimation(resolveThirdIdleTime(config, demoStack), true);
         }
 
-        HashSet<String> exceptParts = com.modularwarfare.api.ClientWeaponVisualAPI.applyPartVisibility(player, demoStack,
+        HashSet<String> exceptParts = com.modularwarfare.api.ClientWeaponVisualAPI.partVisibilityForRender(player, demoStack,
                 getCachedThirdExceptParts(gunType, config, renderType, demoStack));
 
         boolean glowTxtureMode = ObjModelRenderer.glowTxtureMode;
@@ -2412,7 +2431,6 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         // Attachment hide/show already folded into exceptParts cache.
 
         float worldScale = 1;
-        HashSet<String> exceptPartsRendering = exceptParts;
 
         GlStateManager.pushMatrix();
         GlStateManager.shadeModel(GL11.GL_SMOOTH);

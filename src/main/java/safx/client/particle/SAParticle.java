@@ -937,7 +937,10 @@ public class SAParticle extends Particle implements ISAParticle {
 
 	@Override
 	public void setDepth(double depth) {
-		this.depth=depth;
+		if (this.depth != depth && this.bucketList != null) {
+			this.bucketList.invalidateOrder();
+		}
+		this.depth = depth;
 	}
 	
 	private Vec3d setupViewBobbing(float ptt)

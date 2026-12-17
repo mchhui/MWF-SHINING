@@ -260,7 +260,10 @@ public class SAParticleManager {
 	}
 
 	public double distanceToPlane(Entity viewEntity, double px, double py, double pz) {
-		Vec3d n = viewEntity.getLookVec();
+		return distanceToPlane(viewEntity, viewEntity.getLookVec(), px, py, pz);
+	}
+
+	double distanceToPlane(Entity viewEntity, Vec3d n, double px, double py, double pz) {
 		double vx = viewEntity.posX;
 		double vy = viewEntity.posY;
 		double vz = viewEntity.posZ;

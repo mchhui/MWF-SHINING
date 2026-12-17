@@ -9,6 +9,13 @@ public final class SAParticleArray {
 
 	private SAParticle[] data = new SAParticle[INITIAL_CAP];
 	private int size;
+	// Depth is updated by the client tick. Reuse the exact stable order across
+	// renders until a depth write or a structural change invalidates it.
+	private Comparator<SAParticle> sortedWith;
+
+	void invalidateOrder() {
+		this.sortedWith = null;
+	}
 
 	public int size() {
 		return this.size;
@@ -30,6 +37,7 @@ public final class SAParticleArray {
 		if (this.size == this.data.length) {
 			this.data = Arrays.copyOf(this.data, this.data.length << 1);
 		}
+		invalidateOrder();
 		particle.bucketSlot = this.size;
 		this.data[this.size++] = particle;
 	}
@@ -39,6 +47,7 @@ public final class SAParticleArray {
 		SAParticle moved = this.data[last];
 		this.data[last] = null;
 		this.size = last;
+		invalidateOrder();
 		if (slot != last) {
 			this.data[slot] = moved;
 			moved.bucketSlot = slot;
@@ -46,12 +55,13 @@ public final class SAParticleArray {
 	}
 
 	void sort(Comparator<SAParticle> comparator) {
-		if (this.size < 2) {
+		if (this.size < 2 || (comparator != null && this.sortedWith == comparator)) {
 			return;
 		}
 		Arrays.sort(this.data, 0, this.size, comparator);
 		for (int i = 0; i < this.size; i++) {
 			this.data[i].bucketSlot = i;
 		}
+		this.sortedWith = comparator;
 	}
 }

@@ -193,6 +193,7 @@ public class DataMesh {
         boolean atomicFlat = AtomicShaderCompat.applyMeshFlatEmissiveIfActive();
         boolean atomicGlow = !atomicFlat && ObjModelRenderer.glowTxtureMode
             && AtomicShaderCompat.prepareGlowMapEmissive(ObjModelRenderer.glowType, ObjModelRenderer.glowPath);
+        customEmissive = atomicFlat || atomicGlow;
         this.callVAO();
         if (atomicGlow) {
             AtomicShaderCompat.clearEmissive();
@@ -419,7 +420,15 @@ public class DataMesh {
         }
     }
 
+    // Different views of one asset share its output VBO, but have separate poses.
+    Object lastSkinOwner;
+
     public void callSkinning() {
+        if (capturedSkin && elmDrawCallback != null) {
+            capturedSkin = false;
+            elmDrawCallback.accept(null, null);
+        }
+        lastSkinOwner = null;
         if (!this.compiled) {
             return;
         }
@@ -432,9 +441,30 @@ public class DataMesh {
             GL11.glDrawElements(this.glDrawingMode, this.elementCount, GL11.GL_UNSIGNED_INT, 0);
             GL30.glBindVertexArray(0);
             GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, 0);
-            GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT);
+            GL42.glMemoryBarrier(GL43.GL_SHADER_STORAGE_BARRIER_BIT | GL42.GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT);
             this.initSkinning = true;
         }
+    }
+
+    /** Optional same-frame shadow capture. The callback copies data synchronously. */
+    public static java.util.function.BiConsumer<int[], net.minecraft.util.ResourceLocation> elmDrawCallback;
+    private static final int[] drawInfo = new int[5];
+    private boolean capturedSkin;
+    private boolean customEmissive;
+
+    private void reportDraw(int vao, int indices, int count) {
+        if (elmDrawCallback == null) return;
+        drawInfo[0] = vao;
+        drawInfo[1] = indices;
+        drawInfo[2] = glDrawingMode;
+        drawInfo[3] = count;
+        if (customEmissive) {
+            elmDrawCallback.accept(drawInfo, null);
+            return;
+        }
+        drawInfo[4] = 0;
+        elmDrawCallback.accept(drawInfo, AtomicShaderCompat.getCurrentFillAlbedo());
+        if (skin && drawInfo[4] != 0) capturedSkin = true;
     }
 
     private void callVAO() {
@@ -452,6 +482,7 @@ public class DataMesh {
             if (this.ebo > 0) {
                 GL15.glBindBuffer(GL15.GL_ELEMENT_ARRAY_BUFFER, this.ebo);
             }
+            reportDraw(ssboVao, ebo, elementCount);
             GL11.glDrawElements(this.glDrawingMode, this.elementCount, GL11.GL_UNSIGNED_INT, 0);
             unbindBatchVao();
             if (!batchActive) {
@@ -462,6 +493,7 @@ public class DataMesh {
             bindBatchVao(this.displayList);
             AtomicShaderCompat.reapplyMeshTintGlIfActive();
             restampLightmapCoordsAfterVao();
+            reportDraw(displayList, 0, vertexCount);
             GL11.glDrawArrays(this.glDrawingMode, 0, this.vertexCount);
             unbindBatchVao();
         }
@@ -478,6 +510,8 @@ public class DataMesh {
     }
 
     public void delete() {
+        if (elmDrawCallback != null) elmDrawCallback.accept(null, null);
+        lastSkinOwner = null;
         uploadCancelled = true;
         try {
             if (org.lwjgl.opengl.GLContext.getCapabilities() != null) {

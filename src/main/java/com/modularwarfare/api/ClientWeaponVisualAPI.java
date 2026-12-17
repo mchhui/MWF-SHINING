@@ -116,6 +116,13 @@ public final class ClientWeaponVisualAPI {
     public static void resetParts(EntityLivingBase holder) {
         if (holder != null) parts.remove(holder.getUniqueID());
     }
+    /** Read-only draw input. Only a matching override needs its own mutable copy. */
+    public static HashSet<String> partVisibilityForRender(EntityLivingBase holder, ItemStack stack, HashSet<String> defaults) {
+        Parts state = holder == null || parts.isEmpty() ? null : parts.get(holder.getUniqueID());
+        if (state == null || state.holder != holder || state.stack != stack || state.values.isEmpty()) return defaults;
+        return applyPartVisibility(holder, stack, defaults);
+    }
+
     /** Always copies: per-holder overrides must never contaminate the shared third-person render cache. */
     public static HashSet<String> applyPartVisibility(EntityLivingBase holder, ItemStack stack, HashSet<String> defaults) {
         HashSet<String> result = new HashSet<>(defaults);

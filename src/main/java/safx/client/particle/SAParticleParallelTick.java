@@ -19,7 +19,6 @@ public final class SAParticleParallelTick {
 
 	private static final int GRAIN = 64;
 	private static final int PACK_GRAIN = 512;
-	private static final ArrayList<ISAParticle> ALL = new ArrayList<ISAParticle>(1024);
 	private static final ArrayList<ISAParticle> ASYNC = new ArrayList<ISAParticle>(1024);
 	private static final ArrayList<ISAParticle> SYNC = new ArrayList<ISAParticle>(256);
 
@@ -50,12 +49,10 @@ public final class SAParticleParallelTick {
 			tickSequential(particles, viewEnt, writeDepth, manager);
 			return;
 		}
-		ALL.clear();
 		ASYNC.clear();
 		SYNC.clear();
-		particles.collectInto(ALL);
-		for (int i = 0, n = ALL.size(); i < n; i++) {
-			ISAParticle p = ALL.get(i);
+		// Classify in list order before running any callbacks that spawn particles.
+		for (ISAParticle p : particles) {
 			if (p == null) {
 				continue;
 			}
@@ -72,7 +69,6 @@ public final class SAParticleParallelTick {
 			POOL.invoke(new TickRange(ASYNC, 0, ASYNC.size()));
 		}
 		sweep(particles, viewEnt, writeDepth, manager);
-		ALL.clear();
 		ASYNC.clear();
 		SYNC.clear();
 	}
@@ -99,6 +95,7 @@ public final class SAParticleParallelTick {
 
 	private static void sweep(ParticleList<ISAParticle> particles, Entity viewEnt, boolean writeDepth,
 			SAParticleManager manager) {
+		final net.minecraft.util.math.Vec3d normal = writeDepth && viewEnt != null ? viewEnt.getLookVec() : null;
 		ParticleListIterator<ISAParticle> it = particles.iterator();
 		while (it.hasNext()) {
 			ISAParticle p = it.next();
@@ -109,8 +106,8 @@ public final class SAParticleParallelTick {
 				if (p instanceof SAParticle) {
 					((SAParticle) p).refreshPackedLightIfMoved();
 				}
-				if (writeDepth && viewEnt != null) {
-					p.setDepth(manager.distanceToPlane(viewEnt, p.getPosX(), p.getPosY(), p.getPosZ()));
+				if (normal != null) {
+					p.setDepth(manager.distanceToPlane(viewEnt, normal, p.getPosX(), p.getPosY(), p.getPosZ()));
 				}
 			}
 		}

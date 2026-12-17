@@ -167,11 +167,23 @@ public class EnhancedModel implements IMWModel {
         elmThirdIdleTime = Float.NaN;
     }
 
+    private int verifyIdleAtTick = -1;
+
     public void ensureThirdIdleCached(float time) {
         if (model == null || !isAnimReady()) {
             return;
         }
-        if (!initCal || !elmThirdIdleReady || Float.compare(elmThirdIdleTime, time) != 0) {
+        // The animation and mesh uploads complete independently. Do not retain a
+        // pose calculated against the temporary bind matrices during lazy loading.
+        if (!isMeshReady()) {
+            invalidatePoseCache();
+            return;
+        }
+        net.minecraft.entity.player.EntityPlayer local = net.minecraft.client.Minecraft.getMinecraft().player;
+        int tick = local == null ? 0 : local.ticksExisted;
+        boolean firstPose = !initCal || !elmThirdIdleReady || Float.compare(elmThirdIdleTime, time) != 0;
+        if (firstPose || (verifyIdleAtTick >= 0 && tick >= verifyIdleAtTick)) {
+            verifyIdleAtTick = firstPose && local != null ? tick + 1 : -1;
             initCal = model.updatePose(time);
             if (!initCal) {
                 elmThirdIdleReady = false;
@@ -186,10 +198,6 @@ public class EnhancedModel implements IMWModel {
         cachedPoseTime = time;
 
         if (model.isThirdIdleSkinReady(time) && skinnedForCachedPose && model.hasInitializedSkinBuffers()) {
-            return;
-        }
-        if (!isMeshReady()) {
-            skinnedForCachedPose = false;
             return;
         }
         model.skinFromPose();

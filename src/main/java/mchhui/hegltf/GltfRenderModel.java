@@ -131,6 +131,7 @@ public class GltfRenderModel {
     }
 
     /** Last successful frozen-idle {@link #skinFromPose} (skip re-skin when time unchanged). */
+    private final Object skinOwner = new Object();
     private float thirdIdleSkinTime = Float.NaN;
 
     public boolean isThirdIdleSkinReady(float time) {
@@ -164,7 +165,7 @@ public class GltfRenderModel {
                 if (mesh == null || !mesh.skin) {
                     continue;
                 }
-                if (!mesh.isCompiled() || !mesh.isSkinInitialized()) {
+                if (!mesh.isCompiled() || !mesh.isSkinInitialized() || mesh.lastSkinOwner != skinOwner) {
                     return false;
                 }
             }
@@ -285,6 +286,7 @@ public class GltfRenderModel {
         }
         node.meshes.values().forEach((mesh) -> {
             mesh.callSkinning();
+            if (mesh.skin && mesh.isSkinInitialized()) mesh.lastSkinOwner = skinOwner;
         });
         node.childlist.forEach((child) -> {
             skinNodeAndChildren(geoModel.nodes.get(child), sun, moon);
@@ -569,6 +571,17 @@ public class GltfRenderModel {
 
     private void renderLegacy(HashSet<String> sun, HashSet<String> moon) {
         GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+        // Many calls request a single optional part. Avoid traversing the
+        // skeleton (and resetting the fill shader) for a missing mesh.
+        if (sun != null && sun.size() == 1) {
+            String key = sun.iterator().next();
+            if (moon != null && moon.contains(key)) return;
+            DataNode node = geoModel.nodes.get(key);
+            if (node == null || node.meshes == null || node.meshes.isEmpty()) return;
+            AtomicShaderCompat.rebindFillAndGunPbr();
+            renderLegacyNode(node);
+            return;
+        }
         AtomicShaderCompat.rebindFillAndGunPbr();
         for (Entry<String, DataNode> e : geoModel.nodes.entrySet()) {
             if (sun != null && !sun.isEmpty() && !sun.contains(e.getKey())) {
@@ -577,25 +590,28 @@ public class GltfRenderModel {
             if (moon != null && !moon.isEmpty() && moon.contains(e.getKey())) {
                 continue;
             }
-            DataNode node = e.getValue();
-            if (node == null || node.meshes == null || node.meshes.isEmpty()) {
+            renderLegacyNode(e.getValue());
+        }
+    }
+
+    private void renderLegacyNode(DataNode node) {
+        if (node == null || node.meshes == null || node.meshes.isEmpty()) {
+            return;
+        }
+        NodeState state = nodeStates.get(node.name);
+        for (DataMesh mesh : node.meshes.values()) {
+            if (mesh == null) {
                 continue;
             }
-            NodeState state = nodeStates.get(node.name);
-            for (DataMesh mesh : node.meshes.values()) {
-                if (mesh == null) {
-                    continue;
-                }
-                GlStateManager.pushMatrix();
-                if (!mesh.skin && state != null && state.mat != null) {
-                    matrixBuffer.clear();
-                    state.mat.get(matrixBuffer);
-                    matrixBuffer.rewind();
-                    GlStateManager.multMatrix(matrixBuffer);
-                }
-                mesh.render();
-                GlStateManager.popMatrix();
+            GlStateManager.pushMatrix();
+            if (!mesh.skin && state != null && state.mat != null) {
+                matrixBuffer.clear();
+                state.mat.get(matrixBuffer);
+                matrixBuffer.rewind();
+                GlStateManager.multMatrix(matrixBuffer);
             }
+            mesh.render();
+            GlStateManager.popMatrix();
         }
     }
 
