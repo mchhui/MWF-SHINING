@@ -39,7 +39,8 @@ public class LazyLoadTexture extends AbstractTexture {
 
     private final ResourceLocation location;
     private final boolean linearSampling;
-    private volatile boolean loadQueued;
+    // TextureManager reuses the same object on F3+T. Only the latest decode may publish.
+    private volatile int generation;
     private volatile boolean ready;
     private volatile boolean failed;
 
@@ -58,53 +59,65 @@ public class LazyLoadTexture extends AbstractTexture {
 
     @Override
     public void loadTexture(IResourceManager resourceManager) throws IOException {
+        final int request = ++generation;
+        boolean keepPrevious = ready && glTextureId != -1;
         int id = getGlTextureId();
-        uploadPlaceholder(id);
+        if (!keepPrevious) {
+            uploadPlaceholder(id);
+            ready = false;
+        }
+        failed = false;
         TextureSamplingRegistry.register(location, linearSampling);
-        queueAsyncLoad();
+        DECODE_POOL.execute(() -> decode(resourceManager, request, id));
     }
 
-    private void queueAsyncLoad() {
-        if (loadQueued || ready || failed) {
+    @Override
+    public void deleteGlTexture() {
+        ++generation;
+        ready = false;
+        failed = false;
+        super.deleteGlTexture();
+    }
+
+    private void decode(IResourceManager resourceManager, int request, int id) {
+        if (request != generation) {
             return;
         }
-        loadQueued = true;
-        final ResourceLocation loc = this.location;
-        final boolean linear = this.linearSampling;
-        DECODE_POOL.execute(() -> {
-            BufferedImage image = null;
+        final int w, h;
+        final int[] pixels;
+        try (IResource res = resourceManager.getResource(location)) {
+            BufferedImage image = TextureUtil.readBufferedImage(res.getInputStream());
+            if (image == null) {
+                throw new IOException("null image");
+            }
             try {
-                IResource res = Minecraft.getMinecraft().getResourceManager().getResource(loc);
-                image = TextureUtil.readBufferedImage(res.getInputStream());
-                if (image == null) {
-                    throw new IOException("null image");
+                w = image.getWidth();
+                h = image.getHeight();
+                pixels = image.getRGB(0, 0, w, h, null, 0, w);
+            } finally {
+                image.flush();
+            }
+        } catch (IOException | RuntimeException e) {
+            Minecraft.getMinecraft().addScheduledTask(() -> {
+                if (request == generation && glTextureId == id) {
+                    if (ready) uploadPlaceholder(id);
+                    ready = false;
+                    failed = true;
                 }
-                final int w = image.getWidth();
-                final int h = image.getHeight();
-                final int[] pixels = new int[w * h];
-                image.getRGB(0, 0, w, h, pixels, 0, w);
-                final BufferedImage imgFinal = image;
-                Minecraft.getMinecraft().addScheduledTask(() -> {
-                    try {
-                        if (glTextureId != -1) {
-                            GlStateManager.bindTexture(glTextureId);
-                            uploadRgba(glTextureId, w, h, pixels);
-                            applyFilter(linear);
-                            ready = true;
-                        }
-                    } catch (Throwable t) {
-                        failed = true;
-                        t.printStackTrace();
-                    } finally {
-                        imgFinal.flush();
-                    }
-                });
-            } catch (Throwable t) {
+            });
+            return;
+        }
+        if (request != generation) return;
+        Minecraft.getMinecraft().addScheduledTask(() -> {
+            if (request != generation || glTextureId != id) return;
+            try {
+                uploadRgba(id, w, h, pixels);
+                applyFilter(linearSampling);
+                ready = true;
+            } catch (RuntimeException e) {
+                ready = false;
                 failed = true;
-                if (image != null) {
-                    image.flush();
-                }
-                // Keep placeholder; avoid caching MISSING via bindTexture.
+                e.printStackTrace();
             }
         });
     }
