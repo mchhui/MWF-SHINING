@@ -53,7 +53,7 @@ public class LaserDotRenderer {
             // 设置渲染状态
             GlStateManager.disableTexture2D();
             GlStateManager.enableBlend();
-            GlStateManager.blendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+            GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GlStateManager.disableDepth();
             GlStateManager.disableLighting();
             
