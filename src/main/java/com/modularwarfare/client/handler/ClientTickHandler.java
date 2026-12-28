@@ -134,6 +134,7 @@ public final class ClientTickHandler {
             case START: {
                 //System.out.println(ClientTickHandler.reloadEnhancedPrognosisAmmoRendering);
                 FlashlightLightSync.tick();
+                com.modularwarfare.client.fpp.enhanced.belt.BeltLayer.beginFrame(Minecraft.getMinecraft().isGamePaused());
                 RenderParameters.beginRecoilFrame(event.renderTickTime);
                 float renderTick = event.renderTickTime;
                 renderTick *= 60.0F / Minecraft.getDebugFPS();

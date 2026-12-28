@@ -38,6 +38,10 @@ public class GunEnhancedRenderConfig  extends EnhancedRenderConfig {
     /** One GLB unit = one metre = one world block. Mount, camera and position offsets are metres. */
     public boolean metricModel = false;
 
+    /** Optional client-only flexible belts. Absent on legacy packs. */
+    public BeltChainConfig[] beltChains;
+    public FeedBeltConfig feedBelt;
+
     /** Optional, explicitly namespaced skeleton contract. No implicit bone-name matching. */
     public SupportArm supportArm;
     public static class SupportArm {

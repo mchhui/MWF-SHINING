@@ -9,6 +9,8 @@ import com.modularwarfare.client.ClientRenderHooks;
 import com.modularwarfare.client.fpp.basic.animations.ReloadType;
 import com.modularwarfare.client.fpp.basic.animations.StateEntry;
 import com.modularwarfare.client.fpp.enhanced.AnimationType;
+import com.modularwarfare.client.fpp.enhanced.belt.BeltFeed;
+import com.modularwarfare.client.fpp.enhanced.configs.BeltChainConfig;
 import com.modularwarfare.client.fpp.enhanced.configs.EnhancedRenderConfig;
 import com.modularwarfare.client.fpp.enhanced.configs.EnhancedRenderConfig.Animation;
 import com.modularwarfare.client.fpp.enhanced.configs.GrenadeEnhancedRenderConfig;
@@ -82,6 +84,26 @@ public class EnhancedStateMachine {
 
     public ItemStack heldItemstStack=ItemStack.EMPTY;
     public int lastItemIndex=0;
+    private BeltFeed beltFeed;
+
+    public int beltShots(int slot, GunType gun) {
+        return beltFeed == null ? 0 : beltFeed.count(slot, gun.internalName);
+    }
+
+    private void recordBeltShot(AnimationController controller, GunType type) {
+        if (!(controller.getConfig() instanceof GunEnhancedRenderConfig)) return;
+        BeltChainConfig[] chains = ((GunEnhancedRenderConfig)controller.getConfig()).beltChains;
+        if (chains == null || controller.player == null) return;
+        for (BeltChainConfig chain : chains) {
+            if (chain == null || !chain.countsShots()) continue;
+            EntityLivingBase holder = controller.player;
+            int slot = holder == Minecraft.getMinecraft().player ? ((EntityPlayer)holder).inventory.currentItem : 0;
+            if (beltFeed == null) beltFeed = new BeltFeed();
+            beltFeed.shot(slot, type.internalName, ItemGun.getAmmoCount(holder.getHeldItemMainhand()),
+                    holder == Minecraft.getMinecraft().player);
+            break;
+        }
+    }
     
     public float devotionSpeed=1;
 
@@ -141,6 +163,7 @@ public class EnhancedStateMachine {
         
         
         if(!isFailed) {
+            recordBeltShot(controller, gunType);
             devotionSpeed+=gunType.devotionSpeed;
         }
         if(!isFailed&&this.controller.EJECTION_SMOKE==0) {
@@ -407,6 +430,25 @@ public class EnhancedStateMachine {
             //ClientTickHandler.reloadEnhancedPrognosisAmmo=ItemStack.EMPTY;
         }
         heldItemstStack = player.getHeldItemMainhand();
+        if (beltFeed != null && player == Minecraft.getMinecraft().player) {
+            // Forget removed guns even if the player is holding another hotbar slot.
+            InventoryPlayer inventory = ((EntityPlayer)player).inventory;
+            for (int i = 0; i < 9; i++) {
+                if (!beltFeed.tracked(i) || i == index) continue;
+                Item stored = inventory.getStackInSlot(i).getItem();
+                if (!(stored instanceof ItemGun) || beltFeed.count(i, ((ItemGun)stored).type.internalName) == 0)
+                    beltFeed.clear(i);
+            }
+        }
+        if (beltFeed != null && beltFeed.tracked(index)) {
+            Item held = heldItemstStack.getItem();
+            if (held instanceof ItemGun) {
+                GunType gun = ((ItemGun)held).type;
+                int remaining = gun.acceptedAmmo != null && !ItemGun.hasAmmoLoaded(heldItemstStack)
+                        ? -1 : ItemGun.getAmmoCount(heldItemstStack);
+                beltFeed.observe(index, gun.internalName, remaining);
+            } else beltFeed.clear(index);
+        }
         
         lastItemIndex=index;
     }
@@ -695,6 +737,8 @@ public class EnhancedStateMachine {
                 }
             }
             if(packet!=null) {
+                // A cancelled PRE stage leaves the same box installed.
+                if (beltFeed != null && (packet.unloaded || packet.loaded)) beltFeed.clear(lastItemIndex);
                 if(type.acceptedAmmo!=null) {
                     if(packet.loaded) {
                         ItemStack ammoStack=ClientTickHandler.reloadEnhancedPrognosisAmmoRendering;

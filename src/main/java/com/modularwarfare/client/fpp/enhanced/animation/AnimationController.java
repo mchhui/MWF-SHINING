@@ -1190,7 +1190,17 @@ public class AnimationController {
         return customAnimationFire || CUSTOM >= 1;
     }
     
+    // The incoming box can arrive one render frame before the load clip.
+    // Do not show it, its links or its cartridges in the old idle pose.
+    private boolean useInstalledBelt() {
+        if (!(config instanceof GunEnhancedRenderConfig) || ((GunEnhancedRenderConfig)config).feedBelt == null)
+            return false;
+        for (AnimationType clip : RELOAD_TYPE) if (clip == playback.action) return false;
+        return true;
+    }
+
     public ItemStack getRenderAmmo(ItemStack ammo) {
+        if (useInstalledBelt()) return ammo;
         EnhancedStateMachine anim = ClientRenderHooks.getEnhancedAnimMachine(player);
         if(anim.reloading) {
             AnimationType reloadAni=anim.getReloadAnimationType();
@@ -1211,6 +1221,7 @@ public class AnimationController {
     }
     
     public boolean shouldRenderAmmo() {
+        if (useInstalledBelt()) return ItemGun.hasAmmoLoaded(player.getHeldItemMainhand());
         EnhancedStateMachine anim = ClientRenderHooks.getEnhancedAnimMachine(player);
         if(anim.reloading) {
             if(anim.getReloadAnimationType()==AnimationType.POST_UNLOAD) {

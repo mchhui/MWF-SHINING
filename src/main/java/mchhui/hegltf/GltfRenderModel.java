@@ -590,6 +590,24 @@ public class GltfRenderModel {
         }
     }
 
+    /** Reuse a rigid mesh at supplied model-space poses without modifying cached animation nodes. */
+    public void drawRigidCopies(DataMesh[] meshes, Matrix4f[] poses, int count) {
+        if (count <= 0) return;
+        boolean owned = drawScopeDepth == 0;
+        if (owned) beginDrawScope();
+        try {
+            if (!baseMvValid || !GltfFeatureFlags.skinAnimOpt()) readBaseModelView();
+            for (int i = 0; i < count; i++) {
+                loadModelView(composedMv.set(baseMv).mul(poses[i]));
+                for (DataMesh mesh : meshes) mesh.render();
+            }
+        } finally {
+            loadModelView(baseMv);
+            if (owned) endDrawScope();
+            if (!GltfFeatureFlags.skinAnimOpt()) baseMvValid = false;
+        }
+    }
+
     private void drawRigidPass() {
         if (rigidNodeList.isEmpty()) {
             return;

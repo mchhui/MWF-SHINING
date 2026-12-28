@@ -24,6 +24,8 @@ import com.modularwarfare.client.fpp.enhanced.AnimationType;
 import com.modularwarfare.client.fpp.enhanced.animation.AnimationController;
 import com.modularwarfare.client.fpp.enhanced.animation.EnhancedStateMachine;
 import com.modularwarfare.client.fpp.enhanced.configs.GunEnhancedRenderConfig;
+import com.modularwarfare.client.fpp.enhanced.belt.BeltLayer;
+import com.modularwarfare.client.fpp.enhanced.configs.BeltChainConfig;
 import com.modularwarfare.client.fpp.enhanced.configs.GunEnhancedRenderConfig.Attachment;
 import com.modularwarfare.client.fpp.enhanced.configs.GunEnhancedRenderConfig.SpecialEffect.EjectionGroup;
 import com.modularwarfare.client.fpp.enhanced.configs.EnhancedRenderConfig;
@@ -820,9 +822,9 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
             mat.translate(-aim_point_pivot.x, -aim_point_pivot.y, -aim_point_pivot.z);
         }
 
-        if(ScopeUtils.isIndsideGunRendering) {
-            mat.translate(new Vector3f(-renderInsideGunOffset, 0, 0));
-        }
+        // The inside-scope pass offsets the entire weapon and may run before the main colour pass.
+        final float insideShift = ScopeUtils.isIndsideGunRendering ? renderInsideGunOffset : 0f;
+        if (insideShift != 0) mat.translate(-insideShift, 0, 0);
 
         boolean shouldRenderFlash1=true;
         if ((GunType.getAttachment(item, AttachmentPresetEnum.Barrel) != null)) {
@@ -952,6 +954,10 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 }
             }
         }
+        final BeltLayer belts = BeltLayer.resolve(model, config);
+        if (belts != null) belts.excludeTemplates(exceptParts);
+        if (config.feedBelt != null && config.feedBelt.links != null && !controller.shouldRenderAmmo())
+            exceptParts.addAll(config.feedBelt.links);
         // The visual API copies the baseline before applying per-holder overrides.
         HashSet<String> exceptPartsRendering = com.modularwarfare.api.ClientWeaponVisualAPI.partVisibilityForRender(
                 player, item, isRenderHand0 ? firstPersonMask(exceptParts) : exceptParts);
@@ -1102,8 +1108,23 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                         costAmmoCount=((ItemAmmo)stackAmmo.getItem()).type.ammoCapacity-currentAmmoCount;
                     }
                 }
-                int currentAmmoCountRendering=currentAmmoCount;
-                int costAmmoCountRendering=costAmmoCount;
+                if (config.feedBelt != null && anim.shooting && !anim.isFailedShoot)
+                    currentAmmoCount = config.feedBelt.renderCount(currentAmmoCount, controller.getTime() * config.FPS);
+                if (belts != null) {
+                    if (belts.needsUpdate()) {
+                        // FP starts from identity. Undo the player's view angles but stay relative to the eye.
+                        float pitch = player.prevRotationPitch + (player.rotationPitch - player.prevRotationPitch) * partialTicks;
+                        float yaw = player.prevRotationYaw + (player.rotationYaw - player.prevRotationYaw) * partialTicks;
+                        belts.root.rotationY(toRadians(-yaw - 180)).rotateX(toRadians(-pitch)).mul(mat);
+                        if (insideShift != 0) belts.root.translate(insideShift, 0, 0);
+                        int original = gunType.acceptedBullets != null
+                                ? gunType.internalAmmoStorage - item.getTagCompound().getInteger("ammocount")
+                                : spentRounds(orignalAmmo);
+                        int slot = player.inventory.currentItem;
+                        belts.update(model, slot, controller.getTime() * config.FPS, original, costAmmoCount, anim.beltShots(slot, gunType));
+                    }
+                    if (belts.replacesShells()) costAmmoCount = 0;
+                }
                 
                 if (bulletStack != null) {
                     if (bulletStack.getItem() instanceof ItemBullet) {
@@ -1479,6 +1500,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 if (!GUN_PART_BATCH.isEmpty()) {
                     model.renderOnly(GUN_PART_BATCH);
                 }
+                if (belts != null) belts.draw();
 
                 
                 /**
@@ -2345,6 +2367,12 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 }
             }
         }
+        if (config.beltChains != null) {
+            for (BeltChainConfig belt : config.beltChains)
+                if (belt != null && belt.linkModel != null) exceptParts.add(belt.linkModel);
+        }
+        if (config.feedBelt != null && config.feedBelt.links != null && !ItemGun.hasAmmoLoaded(demoStack))
+            exceptParts.addAll(config.feedBelt.links);
         exceptParts.addAll(RenderGunEnhanced.DEFAULT_EXCEPT);
         return exceptParts;
     }
@@ -2554,6 +2582,30 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
             bulletStack = new ItemStack(demoStack.getTagCompound().getCompoundTag("bullet"));
             costAmmoCount = gunType.internalAmmoStorage - currentAmmoCount;
         }
+        BeltLayer belts = !frozenIdle && player != null && renderType == RenderType.PLAYER
+                ? BeltLayer.resolve(model, config) : null;
+        if (gunType.acceptedBullets == null && (belts != null || config.feedBelt != null))
+            currentAmmoCount = visibleRounds(stackAmmo);
+        if (config.feedBelt != null && anim != null && anim.shooting && !anim.isFailedShoot && anim.controller != null)
+            currentAmmoCount = config.feedBelt.renderCount(currentAmmoCount, anim.controller.getTime() * config.FPS);
+        if (belts != null) {
+            if (gunType.acceptedBullets == null) {
+                costAmmoCount = spentRounds(stackAmmo);
+            }
+            if (belts.needsUpdate() && !atomicShadowOnly) {
+                FloatBuffer view = getActiveRenderInfoModelview();
+                if (view != null) {
+                    belts.root.set(0, view);
+                    if (Math.abs(belts.root.determinant3x3()) > 1e-9f) {
+                        belts.root.invertAffine().mul(readCurrentGlModelview()).setTranslation(0, 0, 0);
+                        int slot = player == Minecraft.getMinecraft().player ? Minecraft.getMinecraft().player.inventory.currentItem : 0;
+                        float clipFrame = anim.reloading && anim.controller != null ? anim.controller.getTime() * config.FPS : -1;
+                        belts.update(model, slot, clipFrame, costAmmoCount, costAmmoCount, anim.beltShots(slot, gunType));
+                    }
+                }
+            }
+            if (belts.replacesShells()) costAmmoCount = 0;
+        }
 
         if (bulletStack != null) {
             if (bulletStack.getItem() instanceof ItemBullet) {
@@ -2687,6 +2739,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         if (!renderAmmo.isEmpty() && defaultAmmoFlag) {
             model.renderPart("ammoModel");
         }
+        if (belts != null) belts.draw();
 
         /**
          * attachment
@@ -3362,6 +3415,12 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         if (!(ammo.model instanceof ModelAmmo)) return null;
         ModelAmmo model = (ModelAmmo) ammo.model;
         return model.isGltf() ? model : null;
+    }
+
+    private static int spentRounds(ItemStack stack) {
+        if (!(stack.getItem() instanceof ItemAmmo) || !stack.hasTagCompound()) return 0;
+        Integer mag = stack.getTagCompound().hasKey("magcount") ? stack.getTagCompound().getInteger("magcount") : null;
+        return ((ItemAmmo)stack.getItem()).type.ammoCapacity - ReloadHelper.getBulletOnMag(stack, mag);
     }
 
     private static int visibleRounds(ItemStack stack) {
