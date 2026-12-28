@@ -270,8 +270,14 @@ public class GltfDataModel {
                 } else {
                     throw new RuntimeException("Undefined animation channel");
                 }
+                if ("STEP".equals(String.valueOf(channel.getSampler().getInterpolation()))) {
+                    animation.stepChannels |= aniChannel == animation.posChannel ? DataAnimation.STEP_TRANSLATION
+                            : aniChannel == animation.sizeChannel ? DataAnimation.STEP_SCALE : DataAnimation.STEP_ROTATION;
+                }
                 ByteBuffer input = channel.getSampler().getInput().getBufferViewModel().getBufferViewData();
+                input.position(channel.getSampler().getInput().getByteOffset());
                 ByteBuffer output = channel.getSampler().getOutput().getBufferViewModel().getBufferViewData();
+                output.position(channel.getSampler().getOutput().getByteOffset());
                 if (channel.getSampler().getInput().getCount() != channel.getSampler().getOutput().getCount()) {
                     throw new RuntimeException("Animation format wrong");
                 }

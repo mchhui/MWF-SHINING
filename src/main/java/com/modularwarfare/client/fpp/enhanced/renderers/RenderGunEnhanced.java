@@ -49,6 +49,7 @@ import com.modularwarfare.utility.maths.Interpolation;
 
 import mchhui.hegltf.DataAnimation;
 import mchhui.hegltf.DataNode;
+import mchhui.hegltf.GltfRenderModel;
 import mchhui.hegltf.GltfRenderModel.NodeAnimationBlender;
 import mchhui.modularmovements.tactical.client.ClientListener;
 import net.minecraft.client.Minecraft;
@@ -3322,6 +3323,45 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         GlStateManager.rotate(transform.rotate.z, 0, 0, 1);
     }
 
+    // The immutable binding is also the blended-pose cache key. Rebind on a model,
+    // config, grip, handguard or readiness change (including F9 and async GLB staging).
+    private SupportArmIK cachedArm;
+
+    private SupportArmIK gripBinding(ModelEnhancedGun gun, GunEnhancedRenderConfig cfg, ItemStack stack) {
+        if (cfg.supportArm == null || cfg.supportArm.profile == null || gun.model == null
+                || gun.model.geoModel == null) return null;
+        ItemStack grip = GunType.getAttachment(stack, AttachmentPresetEnum.Grip);
+        if (grip == null || !(grip.getItem() instanceof ItemAttachment)) return null;
+        AttachmentType type = ((ItemAttachment) grip.getItem()).type;
+        if (!(type.model instanceof ModelAttachment)) return null;
+        ModelAttachment model = (ModelAttachment) type.model;
+        AttachmentRenderConfig.Grip entry = model.config.grip;
+        if (entry == null || entry.poses == null || !model.isGltf()) return null;
+        AttachmentRenderConfig.GripPose pose = entry.poses.get(cfg.supportArm.profile);
+        if (pose == null || pose.contact == null || !model.existPart(pose.contact)
+                || !model.enhancedModel.initCal) return null;
+        ItemStack guard = GunType.getAttachment(stack, AttachmentPresetEnum.Handguard);
+        String guardId = guard != null && guard.getItem() instanceof ItemAttachment
+                ? ((ItemAttachment) guard.getItem()).type.internalName : null;
+        if (cachedArm != null && cachedArm.matches(gun.model, cfg.supportArm, pose,
+                model.enhancedModel.model, type.internalName, guardId)) return cachedArm;
+        String slot = AttachmentPresetEnum.Grip.typeName;
+        String binding = GunEnhancedRenderConfig.resolveAttachmentBinding(cfg, slot, type.internalName);
+        Matrix4f local = appendAttachmentTransforms(new Matrix4f(), cfg, stack,
+                AttachmentPresetEnum.Grip, type.internalName).mul(model.getGlobalTransform(pose.contact));
+        cachedArm = SupportArmIK.bind(gun.model, cfg.supportArm, pose, model.enhancedModel.model,
+                type.internalName, guardId, binding, local);
+        return cachedArm;
+    }
+
+    private static GunEnhancedRenderConfig.SupportHand supportHand(GunEnhancedRenderConfig config, ItemStack gun) {
+        if (config.attachment == null || config.attachment.isEmpty()) return null;
+        ItemStack grip = GunType.getAttachment(gun, AttachmentPresetEnum.Grip);
+        if (grip == null || !(grip.getItem() instanceof ItemAttachment)) return null;
+        GunEnhancedRenderConfig.Attachment settings = config.attachment.get(((ItemAttachment) grip.getItem()).type.internalName);
+        return settings == null ? null : settings.supportHand;
+    }
+
     private static ModelAmmo gltfMagazine(AmmoType ammo) {
         if (!(ammo.model instanceof ModelAmmo)) return null;
         ModelAmmo model = (ModelAmmo) ammo.model;
@@ -3358,7 +3398,34 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         }
         float ammoPerParam = ammoPer;
 
-        model.setAnimationCalBlender(new NodeAnimationBlender("FirstPersonBlender") {
+        GunEnhancedRenderConfig gunConfig = (GunEnhancedRenderConfig) model.config;
+        GunEnhancedRenderConfig.Sprint sprint = gunConfig.sprint;
+        final SupportArmIK arm = gripBinding(model, gunConfig, gunStack);
+        final AnimationController active = AnimationController.getClientController();
+        final boolean current = active != null && active.getConfig() == gunConfig;
+        final EnhancedRenderConfig.Animation clip = arm != null && current
+                ? gunConfig.animations.get(active.getPlayingAnimation()) : null;
+        final GunEnhancedRenderConfig.SupportHand support = gunConfig.supportArm == null
+                ? supportHand(gunConfig, gunStack) : null;
+        NodeAnimationBlender blender = new NodeAnimationBlender("FirstPersonBlender") {
+            @Override
+            public void finish(GltfRenderModel pose) {
+                if (captureBase) {
+                    for (GunEnhancedRenderConfig.SprintGrip grip : sprint.grips) {
+                        if (grip != null) pose.preserveContact(sprint.gripReference, grip.root, grip.hand);
+                    }
+                }
+                if (arm != null) {
+                    arm.apply(pose, clip, time * (double) gunConfig.FPS,
+                            basicSprint ? null : gunConfig.animations.get(AnimationType.SPRINT),
+                            sprintTime * (double) gunConfig.FPS, alpha,
+                            gunConfig.animations.get(AnimationType.AIM), aimTime * (double) gunConfig.FPS, adsAlpha);
+                } else if (support != null) {
+                    pose.offsetContact(support.reference, support.root, support.hand, support.rest,
+                            support.translate, support.rotate, support.fadeStart, support.fadeEnd);
+                }
+            }
+
 
             @Override
             public void handle(DataNode node, org.joml.Matrix4f mat) {
@@ -3432,45 +3499,21 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                     mat.rotate(cfg.rotate.z * per * 3.14f / 180, 0, 0, 1);
                 }
             }
-        });
-        // 注入 step 区间到 DataAnimation 静态字段
+        };
+        if (current) blender.transition = active.getBaseTransition();
+        blender.poseVariant = arm != null ? arm.poseKey(clip) : support;
+        blender.captureBase = !basicSprint && alpha > 0 && sprint != null && sprint.gripReference != null
+                && sprint.grips != null && !sprint.grips.isEmpty();
         if (model.config instanceof GunEnhancedRenderConfig) {
-            GunEnhancedRenderConfig gConfig = (GunEnhancedRenderConfig) model.config;
-            if (gConfig.specialEffect != null && gConfig.specialEffect.stepFrameRanges != null
-                    && !gConfig.specialEffect.stepFrameRanges.isEmpty()) {
-                float fps = gConfig.FPS > 0 ? gConfig.FPS : 24f;
-                Map<String, List<float[]>> stepMap = new HashMap<>();
-                for (GunEnhancedRenderConfig.SpecialEffect.StepFrameRange sfr : gConfig.specialEffect.stepFrameRanges) {
-                    float startSec = sfr.startFrame / fps;
-                    float endSec = sfr.endFrame / fps;
-                    int mask = (sfr.stepTranslation ? DataAnimation.STEP_TRANSLATION : 0)
-                             | (sfr.stepScale       ? DataAnimation.STEP_SCALE       : 0)
-                             | (sfr.stepRotation    ? DataAnimation.STEP_ROTATION    : 0);
-                    // DEBUG: 输出解析后的实际字段值，排查 GSON 是否正确读取
-                    // System.out.println("[StepFrameRange DEBUG] frames=[" + sfr.startFrame + "," + sfr.endFrame
-                    //     + "] stepT=" + sfr.stepTranslation + " stepS=" + sfr.stepScale + " stepR=" + sfr.stepRotation
-                    //     + " mask=" + mask + " nodes=" + sfr.nodes);
-                    if (mask == 0) continue;
-                    float[] range = new float[]{startSec, endSec, mask};
-                    if (sfr.nodes == null || sfr.nodes.isEmpty()) {
-                        stepMap.computeIfAbsent(null, k -> new ArrayList<>()).add(range);
-                    } else {
-                        for (String nodeName : sfr.nodes) {
-                            stepMap.computeIfAbsent(nodeName, k -> new ArrayList<>()).add(range);
-                        }
-                    }
-                }
-                DataAnimation.currentStepRanges = stepMap;
-            } else {
-                DataAnimation.currentStepRanges = null;
-            }
-        } else {
-            DataAnimation.currentStepRanges = null;
+            blender.steps = ((GunEnhancedRenderConfig) model.config).animationSteps();
         }
-        model.updateAnimationBlended(time, skin, basicSprint, sprintTime, alpha, aimTime, adsAlpha, ammoPerParam);
-        DataAnimation.currentStepRanges = null;
-        runnable.run();
-        model.setAnimationCalBlender(null);
+        model.setAnimationCalBlender(blender);
+        try {
+            model.updateAnimationBlended(time, skin, basicSprint, sprintTime, alpha, aimTime, adsAlpha, ammoPerParam);
+            runnable.run();
+        } finally {
+            model.setAnimationCalBlender(null);
+        }
     }
 
     public org.joml.Matrix4f getGlobalTransform(EnhancedModel model, String name) {

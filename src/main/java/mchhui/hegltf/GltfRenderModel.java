@@ -75,10 +75,80 @@ public class GltfRenderModel {
 
     public static class NodeState {
         public Matrix4f mat = new Matrix4f();
+        private Matrix4f base;
+    }
+
+    // A contact equation is evaluated once after the whole hierarchy is known,
+    // before either GPU skinning or the first rigid attachment pass.
+    private final Matrix4f contactDelta = new Matrix4f(), invContact = new Matrix4f();
+
+    private boolean below(String node, String ancestor) {
+        DataNode n = geoModel.nodes.get(node);
+        while (n != null) {
+            if (ancestor.equals(n.name)) return true;
+            if (n.isRootNode()) break;
+            n = geoModel.nodes.get(n.parent);
+        }
+        return false;
+    }
+
+    public void preserveContact(String reference, String root, String hand) {
+        NodeState ref = nodeStates.get(reference), end = nodeStates.get(hand);
+        if (ref == null || end == null || root == null || ref.base == null || end.base == null
+                || !below(hand, root) || below(reference, root)) return;
+        if (!(ref.base.determinant3x3() > 0) || !(ref.mat.determinant3x3() > 0)
+                || !(end.mat.determinant3x3() > 0) || !(end.base.determinant3x3() > 0)) return;
+        // Keep the base clip's hand in weapon space. Apply one correction
+        // to the entire arm, preserving elbow, forearm roll and finger offsets.
+        ref.base.invert(invContact);
+        contactDelta.set(ref.mat).mul(invContact).mul(end.base);
+        end.mat.invert(invContact);
+        contactDelta.mul(invContact);
+        transformBranch(geoModel.nodes.get(root));
+    }
+
+    /** Apply after contact preservation, before skinning. The unadjusted
+     * animated wrist controls the blend, so releasing the grip for a reload
+     * needs neither a specific action name nor a second weapon animation. */
+    public void offsetContact(String reference, String root, String hand,
+            org.lwjgl.util.vector.Vector3f rest, org.lwjgl.util.vector.Vector3f shift,
+            org.lwjgl.util.vector.Vector3f degrees, float start, float end) {
+        if (reference == null || root == null || hand == null || rest == null || shift == null
+                || degrees == null || !(end > start) || start < 0) return;
+        NodeState ref = nodeStates.get(reference), wrist = nodeStates.get(hand);
+        if (ref == null || wrist == null || !below(hand, root) || below(reference, root)
+                || !(ref.mat.determinant3x3() > 0) || !(wrist.mat.determinant3x3() > 0)) return;
+        ref.mat.invert(invContact);
+        invContact.mul(wrist.mat, contactDelta);
+        float x = contactDelta.m30(), y = contactDelta.m31(), z = contactDelta.m32();
+        float dx = x - rest.x, dy = y - rest.y, dz = z - rest.z;
+        float distance = (float) java.lang.Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (!(distance < end)) return;
+        float weight = java.lang.Math.min(1f, (end - distance) / (end - start));
+        weight = weight * weight * (3f - 2f * weight);
+        float radians = weight * (float) (java.lang.Math.PI / 180.0);
+        contactDelta.set(ref.mat).translate(x + weight * shift.x, y + weight * shift.y, z + weight * shift.z)
+                .rotateY(degrees.y * radians).rotateX(degrees.x * radians).rotateZ(degrees.z * radians)
+                .translate(-x, -y, -z).mul(invContact);
+        transformBranch(geoModel.nodes.get(root));
+    }
+
+    private void transformBranch(DataNode node) {
+        nodeStates.get(node.name).mat.mulLocal(contactDelta);
+        for (int i = 0; i < node.childlist.size(); ++i)
+            transformBranch(geoModel.nodes.get(node.childlist.get(i)));
     }
 
     public static class NodeAnimationBlender {
         public String name;
+
+        public PoseTransition transition;
+        public DataAnimation.Steps steps;
+        public boolean captureBase;
+        public Object poseVariant;
+
+        public void finish(GltfRenderModel model) {
+        }
 
         public NodeAnimationBlender(String name) {
             this.name = name;
@@ -208,15 +278,20 @@ public class GltfRenderModel {
         for (Entry<String, DataNode> entry : geoModel.rootNodes.entrySet()) {
             calculateNodeAndChildren(entry.getValue(), null, time);
         }
+        if (animationCalBlender != null) animationCalBlender.finish(this);
     }
     
 
     public void calculateNodeAndChildren(DataNode node, Matrix4f parent, float time) {
-        Matrix4f matrix = nodeStates.get(node.name).mat;
+        NodeState state = nodeStates.get(node.name);
+        Matrix4f matrix = state.mat;
         matrix.identity();
         DataAnimation animation = geoModel.animations.get(node.name);
+        int stepMask = animationCalBlender != null && animationCalBlender.steps != null
+                ? animationCalBlender.steps.mask(node.name, time) : 0;
         if (animation != null) {
-            Transform trans = animation.findTransform(time, node.pos, node.size, node.rot);
+            stepMask |= animation.stepChannels;
+            Transform trans = animation.findTransform(time, node.pos, node.size, node.rot, stepMask);
             matrix.translate(trans.pos.x, trans.pos.y, trans.pos.z);
             matrix.rotate(trans.rot);
             matrix.scale(trans.size.x, trans.size.y, trans.size.z);
@@ -227,6 +302,13 @@ public class GltfRenderModel {
         }
         
         if(animationCalBlender!=null) {
+            if (animationCalBlender.transition != null)
+                animationCalBlender.transition.apply(node.name, matrix, stepMask);
+            if (animationCalBlender.captureBase) {
+                if (state.base == null) state.base = new Matrix4f();
+                state.base.set(matrix);
+                if (parent != null) state.base.mulLocal(nodeStates.get(node.parent).base);
+            }
             animationCalBlender.handle(node, matrix);
         }
         

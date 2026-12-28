@@ -43,41 +43,54 @@ public class DataAnimation {
     public static final int STEP_SCALE = 2;
     public static final int STEP_ROTATION = 4;
 
-    public static Map<String, List<float[]>> currentStepRanges = null;
+    /** glTF sampler interpolation is channel-specific, not a property of the entire node. */
+    public int stepChannels;
+
+    /** Compiled per render config, never shared between weapons. End is exclusive. */
+    public static final class Steps {
+        private final Map<String, List<float[]>> intervals = new java.util.HashMap<>();
+        public void add(String node, float from, float to, int mask) {
+            if (mask == 0 || !(to > from) || !Float.isFinite(from) || !Float.isFinite(to)) return;
+            intervals.computeIfAbsent(node, k -> new ArrayList<>()).add(new float[]{from, to, mask});
+        }
+        private int at(String name, float t) {
+            List<float[]> values = intervals.get(name);
+            int active = 0;
+            if (values != null) {
+                for (float[] r : values) {
+                    if (t + tolerance(t) >= r[0] && t + tolerance(t) < r[1]) active |= (int)r[2];
+                }
+            }
+            return active;
+        }
+        public int mask(String node, float t) {
+            return at(null, t) | (node == null ? 0 : at(node, t));
+        }
+    }
+
+    private static float tolerance(float t) {
+        return Math.max(1.0e-7f, Math.ulp(t) * 2f);
+    }
+
 
     private static final Transform CALC_TRANSFORM = new Transform();
     private static final Vector4f CALC_VEC = new Vector4f();
     private static final Quaternionf CALC_QUAT = new Quaternionf();
 
-    public static boolean isStepInterval(String nodeName, float leftTime, int channelBit) {
-        if (currentStepRanges == null || currentStepRanges.isEmpty())
-            return false;
-        List<float[]> nodeRanges = currentStepRanges.get(nodeName);
-        if (nodeRanges != null) {
-            for (float[] range : nodeRanges) {
-                if (leftTime >= range[0] && leftTime < range[1] && ((int) range[2] & channelBit) != 0)
-                    return true;
-            }
-        }
-        List<float[]> globalRanges = currentStepRanges.get(null);
-        if (globalRanges != null) {
-            for (float[] range : globalRanges) {
-                if (leftTime >= range[0] && leftTime < range[1] && ((int) range[2] & channelBit) != 0)
-                    return true;
-            }
-        }
-        return false;
+    public Transform findTransform(float time, Vector3f pos, Vector3f size, Quaternionf rot) {
+        return findTransform(time, pos, size, rot, 0);
     }
 
-    public Transform findTransform(float time, Vector3f pos, Vector3f size, Quaternionf rot) {
+    public Transform findTransform(float time, Vector3f pos, Vector3f size, Quaternionf rot, int mask) {
+        mask |= stepChannels;
         Transform transform = CALC_TRANSFORM;
         transform.pos.set(pos, 0);
         transform.size.set(size, 0);
         transform.rot.set(rot);
 
-        sampleVecChannel(posData, posCount, time, transform.pos, CALC_VEC, STEP_TRANSLATION);
-        sampleVecChannel(sizeData, sizeCount, time, transform.size, CALC_VEC, STEP_SCALE);
-        sampleRotChannel(rotData, rotCount, time, transform.rot, CALC_QUAT);
+        sampleVecChannel(posData, posCount, time, transform.pos, CALC_VEC, (mask & STEP_TRANSLATION) != 0);
+        sampleVecChannel(sizeData, sizeCount, time, transform.size, CALC_VEC, (mask & STEP_SCALE) != 0);
+        sampleRotChannel(rotData, rotCount, time, transform.rot, CALC_QUAT, (mask & STEP_ROTATION) != 0);
         return transform;
     }
 
@@ -121,7 +134,7 @@ public class DataAnimation {
     }
 
     private void sampleVecChannel(float[] data, int count, float time, Vector4f dest, Vector4f tmp,
-        int channelBit) {
+        boolean step) {
         if (count <= 0) {
             return;
         }
@@ -152,8 +165,9 @@ public class DataAnimation {
         if (per > 1) {
             per = 1;
         }
-        if (isStepInterval(this.nodeName, t0, channelBit)) {
-            per = 0;
+        if (step) {
+            setVec(data, time + tolerance(time) >= t1 ? right : left, dest);
+            return;
         }
         setVec(data, left, dest);
         dest.mul(1 - per);
@@ -162,7 +176,7 @@ public class DataAnimation {
         dest.add(tmp);
     }
 
-    private void sampleRotChannel(float[] data, int count, float time, Quaternionf dest, Quaternionf quatTmp) {
+    private void sampleRotChannel(float[] data, int count, float time, Quaternionf dest, Quaternionf quatTmp, boolean step) {
         if (count <= 0) {
             return;
         }
@@ -193,8 +207,10 @@ public class DataAnimation {
         if (per > 1) {
             per = 1;
         }
-        if (isStepInterval(this.nodeName, t0, STEP_ROTATION)) {
-            per = 0;
+        if (step) {
+            setQuat(data, time + tolerance(time) >= t1 ? right : left, dest);
+            dest.normalize();
+            return;
         }
         setQuat(data, left, dest);
         setQuat(data, right, quatTmp);

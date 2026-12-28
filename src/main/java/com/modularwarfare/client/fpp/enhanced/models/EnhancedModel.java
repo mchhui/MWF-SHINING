@@ -47,6 +47,10 @@ public class EnhancedModel implements IMWModel {
     private float cachedAdsAlpha = Float.NaN;
     private float cachedAmmoPer = Float.NaN;
     private boolean cachedBasicSprint;
+    private mchhui.hegltf.PoseTransition cachedTransition;
+    private long cachedTransitionRevision;
+    private boolean cachedContacts;
+    private Object cachedPoseVariant;
     private boolean poseCacheValid = false;
     private boolean skinnedForCachedPose = false;
 
@@ -215,7 +219,14 @@ public class EnhancedModel implements IMWModel {
             return;
         }
         boolean forceSkinFirst = !initCal;
+        NodeAnimationBlender blender = model.animationCalBlender;
+        mchhui.hegltf.PoseTransition transition = blender == null ? null : blender.transition;
+        long revision = transition == null ? 0 : transition.revision();
+        boolean contacts = blender != null && blender.captureBase;
+        Object poseVariant = blender == null ? null : blender.poseVariant;
         boolean samePose = GltfFeatureFlags.skinAnimOpt() && poseCacheValid && initCal
+                && transition == cachedTransition && revision == cachedTransitionRevision
+                && contacts == cachedContacts && poseVariant == cachedPoseVariant
                 && Float.compare(cachedPoseTime, time) == 0
                 && Float.compare(cachedSprintTime, sprintTime) == 0
                 && Float.compare(cachedSprintAlpha, sprintAlpha) == 0
@@ -226,6 +237,10 @@ public class EnhancedModel implements IMWModel {
         if (!samePose) {
             initCal = model.updatePose(time);
             cachedPoseTime = time;
+            cachedTransition = transition;
+            cachedTransitionRevision = revision;
+            cachedContacts = contacts;
+            cachedPoseVariant = poseVariant;
             cachedSprintTime = sprintTime;
             cachedSprintAlpha = sprintAlpha;
             cachedAimTime = aimTime;
@@ -298,7 +313,9 @@ public class EnhancedModel implements IMWModel {
         if (ani == null) {
             return null;
         }
-        return model.geoModel.animations.get(name).findTransform(time, node.pos, node.size, node.rot);
+        DataAnimation.Steps steps = config instanceof com.modularwarfare.client.fpp.enhanced.configs.GunEnhancedRenderConfig
+                ? ((com.modularwarfare.client.fpp.enhanced.configs.GunEnhancedRenderConfig) config).animationSteps() : null;
+        return ani.findTransform(time, node.pos, node.size, node.rot, steps != null ? steps.mask(name, time) : 0);
     }
 
     public void setAnimationCalBlender(NodeAnimationBlender blender) {

@@ -87,7 +87,16 @@ public class AttachmentRenderConfig {
 
     }
 
+    /** Marker-relative wrist, plus parent-local finger rotations. Quaternions are glTF XYZW. */
+    public static class GripPose {
+        public String contact;
+        public Vector3f wrist;
+        public float[] orientation;
+        public HashMap<String, float[]> fingers;
+    }
+
     public static class Grip {
+        public HashMap<String, GripPose> poses;
         public Vector3f leftArmOffset = new Vector3f(0F, 0F, 0F);
     }
 

@@ -16,6 +16,7 @@ import org.lwjgl.util.vector.Vector3f;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import mchhui.hegltf.DataAnimation;
 
 public class GunEnhancedRenderConfig  extends EnhancedRenderConfig {
     public HashMap<String, EnhancedRenderConfig.ObjectControl> objectControl = new HashMap<>();
@@ -37,6 +38,18 @@ public class GunEnhancedRenderConfig  extends EnhancedRenderConfig {
     /** One GLB unit = one metre = one world block. Mount, camera and position offsets are metres. */
     public boolean metricModel = false;
 
+    /** Optional, explicitly namespaced skeleton contract. No implicit bone-name matching. */
+    public SupportArm supportArm;
+    public static class SupportArm {
+        public String profile, mesh, reference, upper, forearm, hand;
+        public String[] fingers;
+        public Vector3f rest;
+        public float fadeStart = 0.014f, fadeEnd = 0.108f;
+        /** Maximum shoulder travel and remaining elbow bend expressed in model units. */
+        public float shoulderTravel = 0.06f, bendReserve = 0.025f;
+        public float rollShare = 0.55f;
+    }
+
     public boolean fpTrailOriginCorrection = false;
     public String trailOriginNode = "flashModel";
     public Vector3f trailNodeWorldThirdPos = new Vector3f(0F, 0F, 0F);
@@ -45,7 +58,16 @@ public class GunEnhancedRenderConfig  extends EnhancedRenderConfig {
 
    
 
+    public static class SprintGrip {
+        public String root; // Top of this independently movable chain.
+        public String hand; // Contact node in that chain.
+    }
+
     public static class Sprint {
+        /** Optional exits in animation frames. Negative inherits the normal exit. */
+        public double fadeOutToJump = -1, fadeOutToAim = -1, fadeOutToFire = -1;
+        public String gripReference;
+        public ArrayList<SprintGrip> grips = new ArrayList<>();
         public Vector3f sprintRotate = new Vector3f(-20.0F, 30.0F, -0.0F);
         public Vector3f sprintTranslate = new Vector3f(0.5F, -0.10F, -0.65F);
     }
@@ -62,7 +84,19 @@ public class GunEnhancedRenderConfig  extends EnhancedRenderConfig {
         public Vector3f translateAimPosition = new Vector3f(0F, 0F, 0F);
     }
     
+    /** Rigid off-hand adjustment in the attachment's chosen reference frame.
+     * Distances are expressed in reference units, rotation is in degrees.
+     * The pose fades out as the original wrist leaves the fore-end. */
+    public static class SupportHand {
+        public String reference, root, hand;
+        public Vector3f rest = new Vector3f();
+        public Vector3f translate = new Vector3f();
+        public Vector3f rotate = new Vector3f();
+        public float fadeStart = 0.012f, fadeEnd = 0.085f;
+    }
+
     public static class Attachment extends EnhancedRenderConfig.Transform {
+        public SupportHand supportHand;
         /** null = inherit from {@link AttachmentGroup#binding} (or gunModel). */
         public String binding = null;
         public Vector3f sightAimPosOffset = new Vector3f(0F, 0F, 0F);
@@ -127,6 +161,30 @@ public class GunEnhancedRenderConfig  extends EnhancedRenderConfig {
     }
     
     public static class HandguardInfluence extends EnhancedRenderConfig.Transform {}
+
+    private transient DataAnimation.Steps cachedSteps;
+    private transient int stepFps;
+
+    public DataAnimation.Steps animationSteps() {
+        if (specialEffect == null || specialEffect.stepFrameRanges == null || specialEffect.stepFrameRanges.isEmpty()) return null;
+        int fps = FPS > 0 ? FPS : 24;
+        if (cachedSteps != null && stepFps == fps) return cachedSteps;
+        DataAnimation.Steps result = new DataAnimation.Steps();
+        for (SpecialEffect.StepFrameRange r : specialEffect.stepFrameRanges) {
+            if (r == null || r.endFrame < r.startFrame) continue;
+            int bits = (r.stepTranslation ? DataAnimation.STEP_TRANSLATION : 0)
+                    | (r.stepScale ? DataAnimation.STEP_SCALE : 0)
+                    | (r.stepRotation ? DataAnimation.STEP_ROTATION : 0);
+            float from = r.startFrame / fps;
+            float to = (r.endFrame == r.startFrame ? r.startFrame + 1f : r.endFrame) / fps;
+            if (r.nodes == null || r.nodes.isEmpty()) result.add(null, from, to, bits);
+            else for (String name : r.nodes) {
+                if (name != null && !name.trim().isEmpty()) result.add(name.trim(), from, to, bits);
+            }
+        }
+        stepFps = fps;
+        return cachedSteps = result;
+    }
 
     public static class SpecialEffect{
         //是否启用对传统的FlashModel对象的渲染

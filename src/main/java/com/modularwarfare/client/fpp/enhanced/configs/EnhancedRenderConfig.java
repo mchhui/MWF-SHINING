@@ -40,10 +40,61 @@ public class EnhancedRenderConfig {
         public Vector3f rotate = new Vector3f(0, 0, 0);
     }
 
+    /** Inclusive absolute animation frames. Fades sit outside the released interval. */
+    public static class GripIKRange {
+        public Double startTime, endTime;
+        public double fadeOutTime, fadeInTime;
+
+        private boolean valid(double first, double last) {
+            return startTime != null && endTime != null && first <= startTime && startTime <= endTime
+                    && endTime <= last && fadeOutTime >= 0 && fadeInTime >= 0
+                    && Double.isFinite(fadeOutTime) && Double.isFinite(fadeInTime);
+        }
+
+        private float weight(double frame) {
+            if (frame >= startTime && frame <= endTime) return 0f;
+            double duration = frame < startTime ? fadeOutTime : fadeInTime;
+            if (duration == 0) return 1f;
+            double delta = frame < startTime ? startTime - frame : frame - endTime;
+            double u = Math.min(1, delta / duration);
+            return (float) (u * u * (3 - 2 * u));
+        }
+    }
+
     public static class Animation {
         public double startTime = 0;
         public double endTime = 1;
         public double speed = 1;
+        // Authoring frames, as in HE. A negative value inherits, zero cuts.
+        public double fadeTime = -1, fadeInTime = -1, fadeOutTime = -1;
+
+        // Absent settings inherit automatic contact. Explicit windows own the entire clip.
+        public Boolean gripIK;
+        public GripIKRange[] gripIKOff;
+
+        public float gripWeight(double frame, float inherited) {
+            if (Boolean.FALSE.equals(gripIK)) return 0f;
+            if (gripIKOff == null || gripIKOff.length == 0 || !Double.isFinite(frame))
+                return gripIK == null ? inherited : 1f;
+            // Time travels through a float in the renderer. Snap only conversion noise at boundaries.
+            double nearest = Math.rint(frame);
+            if (Math.abs(frame - nearest) < 0.0001) frame = nearest;
+            float weight = 1f;
+            boolean specified = gripIK != null;
+            for (GripIKRange range : gripIKOff) {
+                if (range == null || !range.valid(startTime, endTime)) continue;
+                specified = true;
+                weight = Math.min(weight, range.weight(frame));
+                if (weight == 0f) break;
+            }
+            return specified ? weight : inherited;
+        }
+
+        public double fadeFrames(boolean entering) {
+            double specific = entering ? fadeInTime : fadeOutTime;
+            return specific >= 0 && Double.isFinite(specific) ? specific
+                    : Double.isFinite(fadeTime) ? fadeTime : -1;
+        }
     
         public double getStartTime(double FPS) {
             return startTime * 1/FPS;

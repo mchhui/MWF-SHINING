@@ -39,6 +39,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.lwjgl.input.Mouse;
+import mchhui.hegltf.PoseTransition;
 
 public class AnimationController {
     /**
@@ -56,6 +57,26 @@ public class AnimationController {
     public double ADS;
     public double RELOAD;
     public double SPRINT;
+    private double sprintProgress;
+    private PoseTransition baseTransition;
+
+    public PoseTransition getBaseTransition() {
+        return baseTransition;
+    }
+
+    private void configureTransitions() {
+        baseTransition = null;
+        if (!(config instanceof GunEnhancedRenderConfig)) return;
+        for (Map.Entry<AnimationType, EnhancedRenderConfig.Animation> e : config.animations.entrySet()) {
+            // Aim and sprint are layers, not actions played by ActionPlayback.
+            if (e.getKey() == AnimationType.SPRINT || e.getKey() == AnimationType.AIM) continue;
+            EnhancedRenderConfig.Animation clip = e.getValue();
+            if (clip != null && (clip.fadeFrames(true) > 0 || clip.fadeFrames(false) > 0)) {
+                baseTransition = new PoseTransition();
+                break;
+            }
+        }
+    }
     public double SPRINT_LOOP;
     public double SPRINT_RANDOM;
     public double INSPECT=1;
@@ -131,6 +152,7 @@ public class AnimationController {
         
     public AnimationController(EntityLivingBase player,EnhancedRenderConfig config){
         this.config = config;
+        configureTransitions();
         this.playback = new ActionPlayback(this,config);
         this.playback.action = AnimationType.DRAW;
         this.player = player;
@@ -147,7 +169,9 @@ public class AnimationController {
         hasPlayedTransformSound = false;
         ADS=0;
         RELOAD=0;
+        if (baseTransition != null) baseTransition.clear();
         if(resetSprint) {
+            sprintProgress = 0;
             SPRINT=0;
         }
         SPRINT_LOOP=0;
@@ -184,6 +208,9 @@ public class AnimationController {
             return;
         }
         long time=System.currentTimeMillis();
+        // ClientTickHandler expresses animation time in 60 steps per second.
+        double elapsedSeconds = stepTick / 60.0;
+        if (baseTransition != null) baseTransition.advance(elapsedSeconds);
         EnhancedStateMachine anim = ClientRenderHooks.getEnhancedAnimMachine(player);
         float moveDistance=player.distanceWalkedModified-player.prevDistanceWalkedModified;
         double speedFactor=Math.sqrt((player.posX-player.prevPosX)*(player.posX-player.prevPosX)+(player.posY-player.prevPosY)*(player.posY-player.prevPosY)+(player.posZ-player.prevPosZ)*(player.posZ-player.prevPosZ))/0.21;
@@ -555,13 +582,6 @@ public class AnimationController {
         /**
          * Sprinting
          */
-        double sprintSpeed = Math.sin(SPRINT * 3.14) * 0.09f;
-        if (sprintSpeed < 0.03f) {
-            sprintSpeed = 0.03f;
-        }
-        sprintSpeed *= stepTick;
-        double sprintValue = 0;
-        
         if(player instanceof EntityPlayerSP) {
             if(((EntityPlayerSP)player).movementInput.jump) {
                 isJumping=true;
@@ -572,19 +592,46 @@ public class AnimationController {
 
         boolean flag=(player.onGround||player.fallDistance<2f)&&!isJumping;
 
-        if (player.isSprinting() && moveDistance > 0.05 && flag) {
-            if (time > sprintCoolTime) {
-                sprintValue = SPRINT + sprintSpeed;
+        EnhancedRenderConfig.Animation sprintClip = config.animations.get(AnimationType.SPRINT);
+        GunEnhancedRenderConfig.Sprint layer = config instanceof GunEnhancedRenderConfig
+                ? ((GunEnhancedRenderConfig)config).sprint : null;
+        boolean timedSprint = layer != null && sprintClip != null && config.FPS > 0
+                && (sprintClip.fadeFrames(true) >= 0 || sprintClip.fadeFrames(false) >= 0);
+        if (timedSprint) {
+            boolean firing = anim.shooting || FIRE > 0 || anim.gunRecoil > 0.1F;
+            boolean aiming = ADS > 0;
+            boolean enter = player.isSprinting() && moveDistance > 0.05 && flag
+                    && !aiming && !firing && !anim.reloading && RELOAD <= 0 && INSPECT >= 1
+                    && TAKEDOWN <= 0 && TRANSFORM >= 1 && DRAW >= 1 && CUSTOM >= 1;
+            double frames = sprintClip.fadeFrames(enter);
+            if (frames < 0) frames = sprintClip.fadeFrames(!enter);
+            if (!enter) {
+                double override = firing ? layer.fadeOutToFire : aiming ? layer.fadeOutToAim
+                        : !flag ? layer.fadeOutToJump : -1;
+                if (override >= 0 && Double.isFinite(override)) frames = override;
             }
+            sprintProgress = PoseTransition.slide(sprintProgress, enter, elapsedSeconds, frames / config.FPS);
+            SPRINT = PoseTransition.ease(sprintProgress);
         } else {
-            sprintCoolTime = time + 100;
-            sprintValue = SPRINT - sprintSpeed;
+            double sprintSpeed = Math.sin(SPRINT * 3.14) * 0.09f;
+            if (sprintSpeed < 0.03f) {
+                sprintSpeed = 0.03f;
+            }
+            sprintSpeed *= stepTick;
+            double sprintValue = 0;
+            if (player.isSprinting() && moveDistance > 0.05 && flag) {
+                if (time > sprintCoolTime) {
+                    sprintValue = SPRINT + sprintSpeed;
+                }
+            } else {
+                sprintCoolTime = time + 100;
+                sprintValue = SPRINT - sprintSpeed;
+            }
+            if (anim.gunRecoil > 0.1F || ADS > 0.8 || RELOAD > 0 || INSPECT < 1 || TAKEDOWN > 0 || TRANSFORM < 1) {
+                sprintValue = SPRINT - sprintSpeed * 2.5f;
+            }
+            SPRINT = Math.max(0, Math.min(1, sprintValue));
         }
-        if (anim.gunRecoil > 0.1F || ADS > 0.8 || RELOAD > 0 || INSPECT < 1 || TAKEDOWN > 0 || TRANSFORM < 1) {
-            sprintValue = SPRINT - sprintSpeed * 2.5f;
-        }
-
-        SPRINT = Math.max(0, Math.min(1, sprintValue));
 
         /** SPRINT_LOOP **/
         if (!config.animations.containsKey(AnimationType.SPRINT)) {
@@ -609,7 +656,7 @@ public class AnimationController {
                 SPRINT_RANDOM -= config.animations.get(AnimationType.SPRINT).getSpeed(config.FPS) * 3 * stepTick;
             }
             if (SPRINT_LOOP > 1) {
-                SPRINT_LOOP = 0;
+                SPRINT_LOOP = timedSprint ? SPRINT_LOOP % 1 : 0;
             }
             if (SPRINT_RANDOM > 1) {
                 SPRINT_RANDOM = 0;
@@ -1021,8 +1068,16 @@ public class AnimationController {
     }
     
     public void updateActionAndTime() {
+        AnimationType previous = playback.action;
         updateAction();
         updateTime();
+        if (baseTransition != null && previous != playback.action) {
+            EnhancedRenderConfig.Animation next = config.animations.get(playback.action);
+            EnhancedRenderConfig.Animation last = config.animations.get(previous);
+            double frames = next == null ? -1 : next.fadeFrames(true);
+            if (frames < 0 && last != null) frames = last.fadeFrames(false);
+            baseTransition.start(config.FPS > 0 ? frames / config.FPS : 0);
+        }
     }
 
     public float getTime(){
@@ -1052,6 +1107,7 @@ public class AnimationController {
 
     public void setConfig(EnhancedRenderConfig config){
         this.config = config;
+        configureTransitions();
     }
 
     public EnhancedRenderConfig getConfig(){
