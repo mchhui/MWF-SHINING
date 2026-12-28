@@ -267,10 +267,12 @@ public class ModularWarfare {
                 if (contentPackDir.exists() && contentPackDir.isDirectory()) {
                     File renderConfig = new File(contentPackDir, "/" + baseType.getAssetDir() + "/render");
                     File typeRender = new File(renderConfig, baseType.internalName + ".render.json");
-                    JsonReader jsonReader = new JsonReader(new InputStreamReader(new FileInputStream(typeRender), StandardCharsets.UTF_8));
-                    return GSONUtils.fromJson(gson, jsonReader, typeClass, baseType.internalName + ".render.json");
+                    // The next F9 edit may replace this file on Windows immediately.
+                    try (JsonReader jsonReader = new JsonReader(new InputStreamReader(new FileInputStream(typeRender), StandardCharsets.UTF_8))) {
+                        return GSONUtils.fromJson(gson, jsonReader, typeClass, baseType.internalName + ".render.json");
+                    }
                 }
-            } catch (JsonParseException | FileNotFoundException e) {
+            } catch (JsonParseException | IOException e) {
                 e.printStackTrace();
             } catch (AnimationTypeException err) {
                 ModularWarfare.LOGGER.info(baseType.internalName + " was loaded. But something was wrong.");
@@ -283,9 +285,7 @@ public class ModularWarfare {
                 IZipEntry foundFile = zipContentsPack.get(baseType.contentPack).fileHeaders.stream()
                     .filter(fileHeader -> fileHeader.getFileName().startsWith(typeName + "/" + "render/") && fileHeader.getFileName().replace(typeName + "/render/", "").equalsIgnoreCase(baseType.internalName + ".render.json")).findFirst().orElse(null);
                 if (foundFile != null) {
-                    try {
-                        InputStream stream = foundFile.getInputStream();
-                        JsonReader jsonReader = new JsonReader(new InputStreamReader(stream));
+                    try (JsonReader jsonReader = new JsonReader(new InputStreamReader(foundFile.getInputStream()))) {
                         return GSONUtils.fromJson(gson, jsonReader, typeClass, baseType.internalName + ".render.json");
                     } catch (JsonParseException | IOException e) {
                         e.printStackTrace();

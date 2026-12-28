@@ -7,6 +7,7 @@ import com.modularwarfare.ModularWarfare;
 import com.modularwarfare.api.GenerateJsonModelsEvent;
 import com.modularwarfare.api.WeaponAnimations;
 import com.modularwarfare.client.commands.CommandMWClient;
+import com.modularwarfare.client.compat.AtomicShaderCompat;
 import com.modularwarfare.client.compat.MwfAtomicDrawBridge;
 import com.modularwarfare.client.compat.TextureSamplingRegistry;
 import com.modularwarfare.client.export.ItemModelExport;
@@ -90,7 +91,9 @@ import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.block.model.ModelResourceLocation;
 import net.minecraft.client.renderer.entity.RenderManager;
 import net.minecraft.client.renderer.entity.RenderPlayer;
+import net.minecraft.client.renderer.texture.PngSizeInfo;
 import net.minecraft.client.resources.IReloadableResourceManager;
+import net.minecraft.client.resources.IResource;
 import net.minecraft.client.resources.IResourceManager;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -124,6 +127,7 @@ import org.lwjgl.opengl.GL11;
 
 import java.io.File;
 import java.io.FileWriter;
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -134,6 +138,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 
 import static com.modularwarfare.ModularWarfare.contentPacks;
@@ -442,7 +448,17 @@ public class ClientProxy extends CommonProxy {
 
     public void loadTextures() {
         long totalTime = System.currentTimeMillis();
-        com.modularwarfare.client.compat.AtomicShaderCompat.clearGlowMapCache();
+        AtomicShaderCompat.clearGlowMapCache();
+        IResourceManager resources = Minecraft.getMinecraft().getResourceManager();
+        Set<String> weaponSkins = new TreeSet<>();
+
+        // These shared textures are bound directly, outside the content pack texture lists.
+        // Start them before the skin queue so the first shot never waits for a PNG decode.
+        registerLazyTexture(GunUI.SNAP_SHADOW, false);
+        for (String name : new String[] {"smoke_effect", "smoke_es", "muzzleflash2x2",
+                "anim_dirt_dying", "hitsdirt2x2", "smallstone"}) {
+            registerLazyTexture(new ResourceLocation(ModularWarfare.MOD_ID, "textures/particles/" + name + ".png"), false);
+        }
 
         // Skins: lazy placeholder + async upload (same path as effects/masks).
         long skinTime = System.currentTimeMillis();
@@ -464,12 +480,14 @@ public class ClientProxy extends CommonProxy {
                     albedo = resource;
                 }
             }
-            if (albedo != null && com.modularwarfare.client.compat.AtomicShaderCompat.isAtomicLoaded()) {
+            if (albedo != null && AtomicShaderCompat.isAtomicLoaded()) {
+                if (type instanceof GunType || type instanceof BulletType) {
+                    weaponSkins.add(albedo.getPath());
+                }
                 // Glow: register lazy only when the file exists (avoid MISSING cache).
                 ResourceLocation glow = new ResourceLocation(ModularWarfare.MOD_ID,
                         String.format("skins/%s/%s_glow.png", type.getAssetDir(), skin.getSkin()));
-                try {
-                    Minecraft.getMinecraft().getResourceManager().getResource(glow);
+                try (IResource ignoredGlow = resources.getResource(glow)) {
                     registerLazyTexture(glow, linear);
                     lazySkin++;
                 } catch (Throwable ignored) {
@@ -515,7 +533,41 @@ public class ClientProxy extends CommonProxy {
         }
         ModularWarfare.LOGGER.info(String.format("Registered %d mask textures as lazy (%dms)", lazyMask,
                 System.currentTimeMillis() - maskTime));
+        if (AtomicShaderCompat.isPipelineEnabled()) {
+            warmWeaponMaterials(resources, weaponSkins);
+        }
         ModularWarfare.LOGGER.info(String.format("Texture setup done (total: %dms)", System.currentTimeMillis() - totalTime));
+    }
+
+    // Atomic owns a separate decoded normal/material cache. Even BASIC-only skins can have
+    // sibling maps. Only warm real pairs during resource loading, never during a draw.
+    private static void warmWeaponMaterials(IResourceManager resources, Set<String> albedos) {
+        // Bound both GPU storage (RGBA8) and the share of Atomic's entity LRU used by large packs.
+        long remainingPixels = 40L * 1024 * 1024;
+        int remainingEntries = 64;
+        for (String path : albedos) {
+            if (remainingEntries == 0 || remainingPixels == 0) {
+                break;
+            }
+            String stem = path.substring(0, path.length() - ".png".length());
+            long pixels = mapPixels(resources, stem + "_n.png") + mapPixels(resources, stem + "_s.png");
+            if (pixels <= 0 || pixels > remainingPixels) {
+                continue;
+            }
+            AtomicShaderCompat.warmStandalonePbrMaps(new ResourceLocation(ModularWarfare.MOD_ID, path));
+            remainingPixels -= pixels;
+            remainingEntries--;
+        }
+    }
+
+    private static long mapPixels(IResourceManager resources, String path) {
+        try {
+            PngSizeInfo size = PngSizeInfo.makeFromResource(
+                    resources.getResource(new ResourceLocation(ModularWarfare.MOD_ID, path)));
+            return (long) size.pngWidth * size.pngHeight;
+        } catch (IOException | RuntimeException missing) {
+            return 0L;
+        }
     }
 
     private void registerLazyTexture(ResourceLocation loc, boolean linear) {

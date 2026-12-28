@@ -1,18 +1,10 @@
 package mchhui.hegltf;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-
 import javax.annotation.Nullable;
 
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.opengl.GL31;
-
-import net.minecraft.client.Minecraft;
-import net.minecraft.util.ResourceLocation;
 
 public class ShaderGltf {
     public static final int JOINTMATSBUFFERBINDING=0;
@@ -22,32 +14,36 @@ public class ShaderGltf {
     public static int vshaderId = -1;
 
     public static void useShader() {
-
-        if (shaderProgram != -1) {
-            GL20.glUseProgram(shaderProgram);
-            return;
+        if (shaderProgram == -1) {
+            shaderProgram = createProgram();
         }
+        // Linking does not bind the program. The very first draw also writes the skin buffer.
+        GL20.glUseProgram(shaderProgram);
+    }
 
+    private static int createProgram() {
         String vshaderCode = readText();
         vshaderId = GL20.glCreateShader(GL20.GL_VERTEX_SHADER);
         GL20.glShaderSource(vshaderId, vshaderCode);
         GL20.glCompileShader(vshaderId);
         if (GL20.glGetShaderi(vshaderId, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
-            System.out.println(GL20.glGetShaderInfoLog(vshaderId, Short.MAX_VALUE));
-            throw new RuntimeException();
+            String log = GL20.glGetShaderInfoLog(vshaderId, Short.MAX_VALUE);
+            GL20.glDeleteShader(vshaderId);
+            throw new IllegalStateException("GLTF skinning shader compilation failed: " + log);
         }
 
-        shaderProgram = GL20.glCreateProgram();
-        GL20.glAttachShader(shaderProgram, vshaderId);
-        
-        GL30.glTransformFeedbackVaryings(shaderProgram, new CharSequence[] {"outPos", "outNormal", "outTex"},
+        int program = GL20.glCreateProgram();
+        GL20.glAttachShader(program, vshaderId);
+        GL30.glTransformFeedbackVaryings(program, new CharSequence[] {"outPos", "outNormal", "outTex"},
             GL30.GL_SEPARATE_ATTRIBS);
-        GL20.glLinkProgram(shaderProgram);
+        GL20.glLinkProgram(program);
         GL20.glDeleteShader(vshaderId);
-        if (GL20.glGetProgrami(shaderProgram, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
-            System.out.println(GL20.glGetProgramInfoLog(shaderProgram, Short.MAX_VALUE));
-            throw new RuntimeException();
+        if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+            String log = GL20.glGetProgramInfoLog(program, Short.MAX_VALUE);
+            GL20.glDeleteProgram(program);
+            throw new IllegalStateException("GLTF skinning shader link failed: " + log);
         }
+        return program;
     }
     
     @Nullable

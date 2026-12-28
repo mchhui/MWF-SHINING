@@ -7,6 +7,7 @@ import com.modularwarfare.common.guns.*;
 import com.modularwarfare.utility.maths.MathUtils;
 import net.minecraft.network.play.INetHandlerPlayClient;
 import net.minecraft.util.SoundEvent;
+import org.joml.AxisAngle4d;
 import org.lwjgl.input.Keyboard;
 
 import com.modularwarfare.ModConfig;
@@ -190,6 +191,32 @@ public class ClientEventHandler {
         }
     }
     
+    // CameraSetup can run more than once for the same pose. The GL rotation still has to
+    // be applied to every new matrix, but another terrain visibility walk does not.
+    private float terrainAngle, terrainAxisX, terrainAxisY, terrainAxisZ;
+
+    private void applyGunCamera(AxisAngle4d rotation) {
+        float angle = rotation == null ? 0f : (float) Math.toDegrees(rotation.angle);
+        float x = angle == 0f ? 0f : (float) -rotation.x;
+        float y = angle == 0f ? 0f : (float) -rotation.y;
+        float z = angle == 0f ? 0f : (float) -rotation.z;
+        if (angle != 0f) {
+            GlStateManager.rotate(90, 0, 1, 0);
+            GlStateManager.rotate(angle, x, y, z);
+            GlStateManager.rotate(90, 0, -1, 0);
+        }
+
+        // Compare the exact values sent to GL. Also refresh once on return to neutral
+        // or switching away from an enhanced gun. Vanilla still tracks player movement.
+        if (angle != terrainAngle || x != terrainAxisX || y != terrainAxisY || z != terrainAxisZ) {
+            terrainAngle = angle;
+            terrainAxisX = x;
+            terrainAxisY = y;
+            terrainAxisZ = z;
+            Minecraft.getMinecraft().renderGlobal.setDisplayListEntitiesDirty();
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGH)
     public void cemeraSetup(CameraSetup event) {
         if (Minecraft.getMinecraft().player != null) {
@@ -208,19 +235,9 @@ public class ClientEventHandler {
                 }
             }
 
-            if (heldItem.getItem() instanceof ItemGun) {
-                ItemGun gun = (ItemGun)heldItem.getItem();
-                if (gun.type.enhancedModel != null) {
-                    GlStateManager.rotate(90, 0, 1, 0);
-                    GlStateManager.rotate((float)Math.toDegrees(RenderGunEnhanced.mwf_camera_rot.angle),
-                        (float)-RenderGunEnhanced.mwf_camera_rot.x, (float)-RenderGunEnhanced.mwf_camera_rot.y,
-                        (float)-RenderGunEnhanced.mwf_camera_rot.z);
-                    GlStateManager.rotate(90, 0, -1, 0);
-                    if (RenderGunEnhanced.mwf_camera_rot.angle != 0) {
-                        Minecraft.getMinecraft().renderGlobal.setDisplayListEntitiesDirty();
-                    }
-                }
-            } else {
+            boolean enhancedGun = held instanceof ItemGun && ((ItemGun) held).type.enhancedModel != null;
+            applyGunCamera(enhancedGun ? RenderGunEnhanced.mwf_camera_rot : null);
+            if (!(held instanceof ItemGun)) {
                 RenderGunEnhanced.mwf_camera_rot.set(0, 0, 0, 0);
                 RenderGunEnhanced.mwf_camera_pos.set(0, 0, 0);
             }

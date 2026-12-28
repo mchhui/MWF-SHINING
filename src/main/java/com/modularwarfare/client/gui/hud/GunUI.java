@@ -51,6 +51,7 @@ public class GunUI {
     public static int hitMarkerTime = 0;
     public static boolean hitMarkerheadshot;
 
+    public static final ResourceLocation SNAP_SHADOW = new ResourceLocation(ModularWarfare.MOD_ID, "textures/gui/snapshadow.png");
     public static float bulletSnapFade;
 
     private static RenderItem itemRenderer = Minecraft.getMinecraft().getRenderItem();
@@ -486,10 +487,13 @@ public class GunUI {
     }
 
     public void RenderPlayerSnap(int i, int j) {
+        if (bulletSnapFade <= 0f) {
+            return;
+        }
         GL11.glPushMatrix();
         GlStateManager.enableAlpha();
         GlStateManager.enableBlend();
-        RenderHelperMW.renderImageAlpha(0, 0, new ResourceLocation(ModularWarfare.MOD_ID, "textures/gui/snapshadow.png"), i, j, this.bulletSnapFade);
+        RenderHelperMW.renderImageAlpha(0, 0, SNAP_SHADOW, i, j, bulletSnapFade);
         GlStateManager.disableBlend();
         GlStateManager.disableAlpha();
         GL11.glPopMatrix();
