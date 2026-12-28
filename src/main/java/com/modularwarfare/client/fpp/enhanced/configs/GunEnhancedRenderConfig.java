@@ -52,6 +52,13 @@ public class GunEnhancedRenderConfig  extends EnhancedRenderConfig {
 
     public boolean fpTrailOriginCorrection = false;
     public String trailOriginNode = "flashModel";
+    /** Optional ordered sockets. When present the visible trail converges on the original hit.
+     * The first socket follows the equipped barrel tip, if available. */
+    public String[] trailOriginNodes;
+
+    public boolean usesMuzzleTrails() {
+        return fpTrailOriginCorrection && trailOriginNodes != null && trailOriginNodes.length > 0;
+    }
     public Vector3f trailNodeWorldThirdPos = new Vector3f(0F, 0F, 0F);
 
     public String flashlightOriginNode = "flashModel";

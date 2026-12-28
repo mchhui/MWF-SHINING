@@ -58,6 +58,20 @@ public class ObjModelRenderer {
         }
     }
 
+    /** Accumulate object-space bounds without uploading geometry or exposing mutable faces. */
+    public void includeBounds(float[] min, float[] max) {
+        for (com.modularwarfare.client.objloader.part.Face face : model.faces) {
+            for (Vertex v : face.vertices) {
+                min[0] = Math.min(min[0], v.x);
+                min[1] = Math.min(min[1], v.y);
+                min[2] = Math.min(min[2], v.z);
+                max[0] = Math.max(max[0], v.x);
+                max[1] = Math.max(max[1], v.y);
+                max[2] = Math.max(max[2], v.z);
+            }
+        }
+    }
+
     public String getName() {
         return model.name;
     }

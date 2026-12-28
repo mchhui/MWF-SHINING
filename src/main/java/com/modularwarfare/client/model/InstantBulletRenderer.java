@@ -41,6 +41,21 @@ public class InstantBulletRenderer {
     // 添加静态模型缓存
     private static final HashMap<String, ObjModel> MODEL_CACHE = new HashMap<>();
 
+    private static final HashMap<ObjModel, TrailShape> SHAPES = new HashMap<>();
+
+    private static final class TrailShape {
+        final float tail, span;
+
+        TrailShape(ObjModel obj) {
+            float[] lo = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
+            float[] hi = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+            obj.getParts().forEach(part -> part.includeBounds(lo, hi));
+            boolean valid = hi[2] > lo[2] && Float.isFinite(hi[2] - lo[2]);
+            tail = valid ? lo[2] : 0f;
+            span = valid ? hi[2] - lo[2] : 1f;
+        }
+    }
+
     public static void AddTrail(InstantShotTrail trail) {
         trails.add(trail);
     }
@@ -66,6 +81,8 @@ public class InstantBulletRenderer {
         private float length;
         private float distanceToTarget;
         private float bulletSpeed;
+        private final boolean anchored;
+        private float firstDraw = -1f;
         private int ticksExisted;
 
         private ResourceLocation texture;
@@ -73,11 +90,17 @@ public class InstantBulletRenderer {
         private boolean glow=false;
 
         public InstantShotTrail(GunType gunType,String model,String tex,boolean glowArg,Vector3f origin, Vector3f hitPos, float bulletSpeed) {
+            this(gunType, model, tex, glowArg, origin, hitPos, bulletSpeed, false);
+        }
+
+        public InstantShotTrail(GunType gunType, String model, String tex, boolean glowArg, Vector3f origin,
+                                Vector3f hitPos, float bulletSpeed, boolean anchored) {
+            this.anchored = anchored;
             this.ticksExisted = 0;
             this.bulletSpeed = bulletSpeed;
             this.origin = origin;
             this.hitPos = hitPos;
-            this.length = 15.0f * new Random().nextFloat();
+            this.length = anchored ? 1.5f : 15.0f * new Random().nextFloat();
             this.texture = new ResourceLocation(ModularWarfare.MOD_ID, "textures/skins/" + "defaultbullettrail.png");
             this.width = 0.3f;
             if(gunType.customTrailTexture!=null) {
@@ -119,13 +142,22 @@ public class InstantBulletRenderer {
         // Return true if this needs deleting
         public boolean Update() {
             ticksExisted++;
-            if (length > 0F) {
+            if (!anchored && length > 0F) {
                 length -= 0.05F;
+            }
+            if (anchored) {
+                if (firstDraw < 0f) return ticksExisted > 3;
+                return (ticksExisted - firstDraw) * bulletSpeed >= distanceToTarget;
             }
             return (ticksExisted) * bulletSpeed >= distanceToTarget - length / 4;
         }
 
         public void Render(float partialTicks) {
+            // A queued shot can first be drawn at any sub-tick. Start its visible tail at the socket.
+            float clock = ticksExisted + partialTicks;
+            if (anchored && firstDraw < 0f) firstDraw = clock;
+            float travel = anchored ? Math.max(0f, clock - firstDraw) * bulletSpeed : clock * bulletSpeed;
+            if (anchored && travel >= distanceToTarget) return;
             float x_ = OpenGlHelper.lastBrightnessX;
             float y_ = OpenGlHelper.lastBrightnessY;
 
@@ -152,16 +184,18 @@ public class InstantBulletRenderer {
             double y = camera.lastTickPosY + (camera.posY - camera.lastTickPosY) * partialTicks;
             double z = camera.lastTickPosZ + (camera.posZ - camera.lastTickPosZ) * partialTicks;
 
-            GL11.glTranslatef(-(float) x, -(float) y + (0.1F), -(float) z);
+            GL11.glTranslatef(-(float) x, -(float) y + (anchored ? 0F : 0.1F), -(float) z);
 
-            float parametric = ((float) (ticksExisted) + partialTicks) * bulletSpeed;
+            float parametric = anchored ? travel + length * 0.5f : travel;
 
             Vector3f dPos = Vector3f.sub(hitPos, origin, null);
             dPos.normalise();
 
             float startParametric = parametric - length * 0.5f;
+            if (anchored) startParametric = Math.max(0f, Math.min(distanceToTarget, startParametric));
             Vector3f startPos = new Vector3f(origin.x + dPos.x * startParametric, origin.y + dPos.y * startParametric, origin.z + dPos.z * startParametric);
             float endParametric = parametric + length * 0.5f;
+            if (anchored) endParametric = Math.min(distanceToTarget, endParametric);
             Vector3f endPos = new Vector3f(origin.x + dPos.x * endParametric, origin.y + dPos.y * endParametric, origin.z + dPos.z * endParametric);
 
             dPos.normalise();
@@ -172,6 +206,10 @@ public class InstantBulletRenderer {
             vectorToPlayer.normalise();
 
             Vector3f trailTangent = Vector3f.cross(dPos, vectorToPlayer, null);
+            if (trailTangent.lengthSquared() < 1.e-10f) {
+                Vector3f axis = Math.abs(dPos.y) < 0.95f ? new Vector3f(0, 1, 0) : new Vector3f(1, 0, 0);
+                trailTangent = Vector3f.cross(dPos, axis, null);
+            }
             trailTangent.normalise();
             trailTangent.scale(-width * 0.5f);
 
@@ -189,7 +227,7 @@ public class InstantBulletRenderer {
                 Tessellator tessellator = Tessellator.getInstance();
                 tessellator.getBuffer().begin(7, DefaultVertexFormats.POSITION_TEX);
 
-                float yOffset = -0.5f;
+                float yOffset = anchored ? 0f : -0.5f;
                 tessellator.getBuffer().pos(startPos.x + trailTangent.x, startPos.y + trailTangent.y + yOffset, startPos.z + trailTangent.z).tex(0.0f, 0.0f).endVertex();
                 tessellator.getBuffer().pos(startPos.x - trailTangent.x, startPos.y - trailTangent.y + yOffset, startPos.z - trailTangent.z).tex(0.0f, 1.0f).endVertex();
                 tessellator.getBuffer().pos(endPos.x - trailTangent.x, endPos.y - trailTangent.y + yOffset, endPos.z - trailTangent.z).tex(1.0f, 1.0f).endVertex();
@@ -203,18 +241,10 @@ public class InstantBulletRenderer {
                 }
                 GlStateManager.pushMatrix();
                 
-                Vector3f dVec =new Vector3f(hitPos.x-origin.x,0,hitPos.z-origin.z);
-                dVec=(Vector3f)dVec.normalise();
-                
-                GlStateManager.translate(endPos.x, endPos.y, endPos.z);
-                float yaw=(float)Math.acos(dVec.z)/3.1415f*180;
-                if(dVec.x<0) {
-                    yaw=-yaw;
-                }
-                dVec =new Vector3f(hitPos.x-origin.x,hitPos.y-origin.y,hitPos.z-origin.z);
-                dVec=(Vector3f)dVec.normalise();
-                float pitch=(float)Math.asin(dVec.y)/3.1415f*180;
-                
+                Vector3f position = anchored ? startPos : endPos;
+                GlStateManager.translate(position.x, position.y, position.z);
+                float yaw = (float) Math.toDegrees(Math.atan2(dPos.x, dPos.z));
+                float pitch = (float) Math.toDegrees(Math.asin(Math.max(-1f, Math.min(1f, dPos.y))));
                 GlStateManager.rotate(yaw, 0, 1, 0);
                 GlStateManager.rotate(pitch, -1, 0, 0);
                 
@@ -222,6 +252,13 @@ public class InstantBulletRenderer {
                 if(obj == null) {
                     obj = ObjModelLoader.load(new ResourceLocation(model));
                     MODEL_CACHE.put(model, obj);
+                }
+                if (anchored) {
+                    // OBJ pivots can sit anywhere along the tracer. Fit the actual tail and clip at the visual hit.
+                    TrailShape shape = SHAPES.computeIfAbsent(obj, TrailShape::new);
+                    float remaining = distanceToTarget - travel;
+                    GlStateManager.scale(1f, 1f, Math.min(1f, remaining / shape.span));
+                    GlStateManager.translate(0f, 0f, -shape.tail);
                 }
                 obj.renderAll(1);
                 GlStateManager.popMatrix();

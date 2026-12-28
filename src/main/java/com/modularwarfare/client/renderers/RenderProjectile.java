@@ -50,7 +50,7 @@ public class RenderProjectile extends Render<EntityBullet> {
             ModelBullet bullet = (ModelBullet) itemBullet.type.model;
             //借用人家的材质绑定方法 有点逆天
             ClientProxy.gunStaticRenderer.bindTexture("bullets", entityIn.getBulletName());
-            bullet.renderBullet(worldScale);
+            if (bullet != null && itemBullet.type.renderBulletModel) bullet.renderBullet(worldScale);
         }
 
         GlStateManager.popMatrix();

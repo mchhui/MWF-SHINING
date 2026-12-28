@@ -8,6 +8,9 @@ import com.modularwarfare.client.model.InstantBulletRenderer;
 import com.modularwarfare.client.model.InstantBulletTeslaRender;
 import com.modularwarfare.common.guns.GunType;
 import com.modularwarfare.common.guns.ItemGun;
+import com.modularwarfare.common.guns.AttachmentPresetEnum;
+import com.modularwarfare.client.model.ModelAttachment;
+import net.minecraft.entity.EntityLivingBase;
 import com.modularwarfare.common.guns.WeaponAnimationType;
 import com.modularwarfare.utility.vector.Vector3f;
 
@@ -283,10 +286,51 @@ public final class TrailOriginResolver {
             PENDING_TESLA.remove(p);
             p.spawn();
         }
+        if (gunReady.isEmpty()) return;
+        // A miss or coincident targets can yield just one visual event for a multi-muzzle shot.
+        // Only the additional geometry shares that event. Shooting and hit processing stay independent.
+        java.util.Map<Integer, List<PendingGunTrail>> batches = new java.util.LinkedHashMap<>();
         for (PendingGunTrail p : gunReady) {
             PENDING_GUN.remove(p);
-            p.spawn();
+            batches.computeIfAbsent(p.shooterEntityId, k -> new ArrayList<>()).add(p);
         }
+        for (List<PendingGunTrail> batch : batches.values()) {
+            for (int i = 0; i < batch.size(); i++) batch.get(i).spawn(i, false);
+            if (batch.size() != 1) continue;
+            PendingGunTrail p = batch.get(0);
+            GunType type = resolveGunType(p.gunType);
+            GunEnhancedRenderConfig config = GunNodeWorld.renderConfig(type);
+            if (config == null || !config.usesMuzzleTrails()) continue;
+            int count = Math.min(config.trailOriginNodes.length, type.numBullets);
+            for (int i = 1; i < count; i++) p.spawn(i, true);
+        }
+    }
+
+    private static Vec3d muzzleSocket(int shooter, GunType type, int index) {
+        if (type == null || type.animationType != WeaponAnimationType.ENHANCED) return null;
+        GunEnhancedRenderConfig config = GunNodeWorld.renderConfig(type);
+        if (config == null || !config.usesMuzzleTrails()) return null;
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.world == null || mc.player == null) return null;
+        Entity entity = mc.world.getEntityByID(shooter);
+        if (!(entity instanceof EntityLivingBase)) return null;
+        EntityLivingBase holder = (EntityLivingBase) entity;
+        ItemStack stack = holder.getHeldItemMainhand();
+        if (!(stack.getItem() instanceof ItemGun) || ((ItemGun) stack.getItem()).type != type) return null;
+        boolean fp = isLocalFirstPersonShot(shooter, type);
+        int socket = index % config.trailOriginNodes.length;
+        GunNodeWorld.NodePose pose = null;
+        ItemStack barrel = GunType.getAttachment(stack, AttachmentPresetEnum.Barrel);
+        if (socket == 0 && barrel != null && !barrel.isEmpty()) {
+            GunNodeWorld.NodeRef tip = GunNodeWorld.NodeRef.ofAttachment(AttachmentPresetEnum.Barrel, ModelAttachment.NODE_FLASH_POINT);
+            pose = fp ? GunNodeWorld.getFp(holder, tip) : GunNodeWorld.getTp(holder, tip);
+        }
+        if (pose == null) {
+            GunNodeWorld.NodeRef ref = GunNodeWorld.NodeRef.ofGun(config.trailOriginNodes[socket]);
+            pose = fp ? GunNodeWorld.getFp(holder, ref) : GunNodeWorld.getTp(holder, ref);
+        }
+        if (pose == null || pose.pos == null || !(holder.getPositionEyes(1f).squareDistanceTo(pose.pos) < 9.0)) return null;
+        return GunNodeWorld.applyTrailWorldOffset(pose.pos, type);
     }
 
     private static final class DebugRay {
@@ -384,7 +428,7 @@ public final class TrailOriginResolver {
             this.bulletSpeed = bulletSpeed;
         }
 
-        void spawn() {
+        void spawn(int index, boolean socketRequired) {
             if (!ModularWarfare.gunTypes.containsKey(gunType)) {
                 return;
             }
@@ -392,15 +436,23 @@ public final class TrailOriginResolver {
             Vector3f packetOrigin = new Vector3f((float) posX, (float) posY, (float) posZ);
             Vector3f packetHit = new Vector3f((float) (posX + dirX * range), (float) (posY + dirY * range),
                     (float) (posZ + dirZ * range));
-            Vector3f origin = resolveOrigin(shooterEntityId, type, new Vector3f(packetOrigin));
-            origin = applyThirdPersonOriginForward(shooterEntityId, type, origin, dirX, dirY, dirZ);
-            // Keep aim direction/range after origin correction (do not keep eye-based hit).
-            Vector3f hit = new Vector3f(origin.x + (float) (dirX * range), origin.y + (float) (dirY * range),
-                    origin.z + (float) (dirZ * range));
+            Vec3d muzzle = muzzleSocket(shooterEntityId, type, index);
+            if (socketRequired && muzzle == null) return;
+            Vector3f origin, hit;
+            if (muzzle != null) {
+                origin = new Vector3f(muzzle);
+                hit = packetHit;
+                if (Vector3f.sub(hit, origin, null).lengthSquared() < 1.0e-8f) return;
+            } else {
+                origin = resolveOrigin(shooterEntityId, type, new Vector3f(packetOrigin));
+                origin = applyThirdPersonOriginForward(shooterEntityId, type, origin, dirX, dirY, dirZ);
+                hit = new Vector3f(origin.x + (float) (dirX * range), origin.y + (float) (dirY * range),
+                        origin.z + (float) (dirZ * range));
+            }
             recordDebugRay(packetOrigin, packetHit, 1f, 0.2f, 0.2f);
             recordDebugRay(new Vector3f(origin), hit, 0.25f, 1f, 0.3f);
             InstantBulletRenderer.AddTrail(
-                    new InstantBulletRenderer.InstantShotTrail(type, model, tex, glow, origin, hit, bulletSpeed));
+                    new InstantBulletRenderer.InstantShotTrail(type, model, tex, glow, origin, hit, bulletSpeed, muzzle != null));
         }
     }
 }

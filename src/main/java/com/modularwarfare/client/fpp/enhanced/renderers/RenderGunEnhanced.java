@@ -1767,7 +1767,10 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 }
                 ObjModelRenderer.glowTxtureMode=true;
                 OpenGlHelper.setLightmapTextureCoords(OpenGlHelper.lightmapTexUnit, bx, by);
-                updateFpNodeWorldCache(model, config, item, gunType, player);
+                // Inside-sight rendering shifts the gun for a texture pass. Only publish the main-hand pose.
+                if (!ScopeUtils.isIndsideGunRendering) {
+                    updateFpNodeWorldCache(model, config, item, gunType, player);
+                }
                 GlStateManager.depthMask(true);
                 GlStateManager.enableLighting();
                 } finally {
@@ -1924,6 +1927,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         GlStateManager.matrixMode(GL11.GL_MODELVIEW);
 
         if (type == CustomItemRenderType.EQUIPPED_FIRST_PERSON
+                && !ScopeUtils.isIndsideGunRendering && !AtomicShaderCompat.isShadowDepthActive()
                 && Minecraft.getMinecraft().gameSettings.thirdPersonView == 0) {
             TrailOriginResolver.flushPendingTrailsAfterFirstPersonGun(partialTicks);
         }
@@ -3792,6 +3796,18 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
             }
         }
         refs.addAll(GunNodeWorld.trackedTrailRefs());
+        if (gunType.enhancedModel != null && gunType.enhancedModel.config instanceof GunEnhancedRenderConfig) {
+            GunEnhancedRenderConfig muzzleConfig = (GunEnhancedRenderConfig) gunType.enhancedModel.config;
+            if (muzzleConfig.usesMuzzleTrails()) {
+                for (String node : muzzleConfig.trailOriginNodes) {
+                    GunNodeWorld.NodeRef socket = GunNodeWorld.NodeRef.ofGun(node);
+                    if (socket != null) refs.add(socket);
+                }
+                if (GunType.getAttachment(gunStack, AttachmentPresetEnum.Barrel) != null) {
+                    refs.add(GunNodeWorld.NodeRef.ofAttachment(AttachmentPresetEnum.Barrel, ModelAttachment.NODE_FLASH_POINT));
+                }
+            }
+        }
         GunNodeWorld.trackFlashlightOriginNode(gunStack, gunType);
         refs.addAll(GunNodeWorld.trackedFlashlightRefs());
         GunNodeWorld.NodeRef flashRef = GunNodeWorld.resolveFlashlightOrigin(gunStack, gunType);
