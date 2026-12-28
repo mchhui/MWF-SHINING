@@ -419,6 +419,14 @@ public class EnhancedStateMachine {
         Item item = stack.getItem();
         if (item instanceof ItemGun) {
             GunType type = ((ItemGun) item).type;
+            // The held slot changes only after takedown. Stop before advancing a
+            // hidden magazine animation, while the server still sees this gun.
+            if (reloading && type.acceptedAmmo != null && controller.TAKEDOWN > 0
+                    && controller.player == Minecraft.getMinecraft().player) {
+                stopReload();
+                reloading = false;
+                controller.RELOAD = 0;
+            }
             if (reloading) {
                 /** RELOAD **/
                 AnimationType aniType = getReloadAnimationType();
@@ -433,7 +441,10 @@ public class EnhancedStateMachine {
                 }, () -> {
                     reloadCount--;
                     if (type.acceptedAmmo != null) {
-                        phase.set(Phase.SECOND);
+                        // A standalone magazine action has no second clip.
+                        // Avoid a null pose and a one-frame ammo visibility glitch.
+                        boolean standalone = reloadType == ReloadType.Load || reloadType == ReloadType.Unload;
+                        phase.set(standalone && reloadCount <= 0 ? Phase.POST : Phase.SECOND);
                     } else {
                         if (reloadCount <= 0) {
                             phase.set(Phase.POST);

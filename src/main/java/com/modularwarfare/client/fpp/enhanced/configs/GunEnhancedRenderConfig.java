@@ -34,6 +34,9 @@ public class GunEnhancedRenderConfig  extends EnhancedRenderConfig {
     public HashSet<String> thirdHideOffhandPart=new HashSet<String>();
     public HashSet<String> thirdShowOffhandPart=new HashSet<String>();
 
+    /** One GLB unit = one metre = one world block. Mount, camera and position offsets are metres. */
+    public boolean metricModel = false;
+
     public boolean fpTrailOriginCorrection = false;
     public String trailOriginNode = "flashModel";
     public Vector3f trailNodeWorldThirdPos = new Vector3f(0F, 0F, 0F);

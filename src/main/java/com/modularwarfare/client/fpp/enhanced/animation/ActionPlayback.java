@@ -70,7 +70,8 @@ public class ActionPlayback {
                         GunEnhancedRenderConfig guncfg=(GunEnhancedRenderConfig)config;
                         if(guncfg.specialEffect.ejectionGroups!=null) {
                             guncfg.specialEffect.ejectionGroups.forEach((group)->{
-                                double testTime=group.throwShellFrame/config.FPS;
+                                // Match Animation.getStartTime precision, including an event on frame zero of a clip.
+                                double testTime = (double) group.throwShellFrame / config.FPS;
                                 if(this.lastTime<=testTime&&this.time>testTime) {
                                     RenderGunEnhanced.addEjectShell(group,0.15f);
                                 }

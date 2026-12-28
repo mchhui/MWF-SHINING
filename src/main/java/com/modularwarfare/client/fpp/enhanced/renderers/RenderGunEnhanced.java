@@ -12,6 +12,7 @@ import com.modularwarfare.client.ClientRenderHooks;
 import com.modularwarfare.client.compat.AtomicShaderCompat;
 import com.modularwarfare.client.compat.TextureSamplingRegistry;
 import com.modularwarfare.client.model.ModelAttachment;
+import com.modularwarfare.client.model.ModelAmmo;
 import com.modularwarfare.client.model.ModelCustomArmor;
 import com.modularwarfare.client.objloader.MWModelBase;
 import com.modularwarfare.client.objloader.api.model.ObjModelRenderer;
@@ -350,10 +351,10 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         //mat.translate(new Vector3f(0,1.3f,-1.8f));
         mat.rotate(toRadians(90.0F), new Vector3f(0,1,0));
         
-        /**
-         * 诡异的缩放2023.6.7
-         * */
-        mat.scale(new Vector3f(1/sizeFactor, 1/sizeFactor, 1/sizeFactor));
+        // Metre assets share the same pose for drawing and world-space node queries.
+        if (!config.metricModel) mat.scale(1f / sizeFactor);
+        // Authored positions are already metres. Only the built-in motion curves use old art units.
+        final float motionUnit = config.metricModel ? 0.04f : 1f;
         //Do hand rotations
         float f5 = player.prevRenderArmPitch + (player.renderArmPitch - player.prevRenderArmPitch) * partialTicks;
         float f6 = player.prevRenderArmYaw + (player.renderArmYaw - player.prevRenderArmYaw) * partialTicks;
@@ -468,12 +469,12 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         float f2 = -(player.distanceWalkedModified + f1 * partialTicks);
         float f3 = (player.prevCameraYaw + (player.cameraYaw - player.prevCameraYaw) * partialTicks);
         float f4 = (player.prevCameraPitch + (player.cameraPitch - player.prevCameraPitch) * partialTicks);
-        mat.translate(new Vector3f(0, adsModifier * Interpolation.SINE_IN.interpolate(0F, (-0.2f * (1F - (float)controller.ADS)), GUN_BALANCING_Y),0));
-        mat.translate(new Vector3f(0, adsModifier * ((float) (0.05f * (Math.sin(SMOOTH_SWING/10) * GUN_BALANCING_Y))),0));
+        mat.translate(new Vector3f(0, adsModifier * Interpolation.SINE_IN.interpolate(0F, (-0.2f * (1F - (float)controller.ADS)), GUN_BALANCING_Y),0).mul(motionUnit));
+        mat.translate(new Vector3f(0, adsModifier * ((float) (0.05f * (Math.sin(SMOOTH_SWING/10) * GUN_BALANCING_Y))),0).mul(motionUnit));
 
         mat.rotate(toRadians(adsModifier * 0.1f * Interpolation.SINE_OUT.interpolate(-GUN_BALANCING_Y, GUN_BALANCING_Y, adsModifier * MathHelper.sin(f2 * (float) Math.PI))), new Vector3f(0f,1f, 0f));
 
-        mat.translate(new Vector3f(adsModifier * MathHelper.sin(f2 * (float) Math.PI) * f3 * 0.5F, adsModifier * -Math.abs(MathHelper.cos(f2 * (float) Math.PI) * f3), 0.0F));
+        mat.translate(new Vector3f(adsModifier * MathHelper.sin(f2 * (float) Math.PI) * f3 * 0.5F, adsModifier * -Math.abs(MathHelper.cos(f2 * (float) Math.PI) * f3), 0.0F).mul(motionUnit));
         mat.rotate(toRadians(adsModifier * MathHelper.sin(f2 * (float) Math.PI) * f3 * 3.0F), new Vector3f(0.0F, 0.0F, 1.0F));
         mat.rotate(toRadians(adsModifier * Math.abs(MathHelper.cos(f2 * (float) Math.PI - 0.2F) * f3) * 5.0F), new Vector3f(1.0F, 0.0F, 0.0F));
         mat.rotate(toRadians(adsModifier * f4), new Vector3f(1.0F, 0.0F, 0.0F));
@@ -485,9 +486,9 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         float rotateZ = (10F * collideFrontDistanceAlpha);
         float translateX = -(15F * collideFrontDistanceAlpha);
         float translateY = -(2F * collideFrontDistanceAlpha);
-        mat.translate(new Vector3f(0, translateY, 0));
+        mat.translate(new Vector3f(0, translateY, 0).mul(motionUnit));
         mat.rotate(toRadians(rotateZ), new Vector3f(0, 0, 1));
-        mat.translate(new Vector3f(translateX, 0, 0));
+        mat.translate(new Vector3f(translateX, 0, 0).mul(motionUnit));
 
         /**
          * ACTION GUN SWAY
@@ -495,13 +496,13 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         RenderParameters.VAL = (float) (Math.sin(RenderParameters.SMOOTH_SWING / 100) * 8);
         RenderParameters.VAL2 = (float) (Math.sin(RenderParameters.SMOOTH_SWING / 80) * 8);
         RenderParameters.VALROT = (float) (Math.sin(RenderParameters.SMOOTH_SWING / 90) * 1.2f);
-        mat.translate(new Vector3f(0f, ((VAL / 500) * (0.95f -  (float)controller.ADS)),  ((VAL2 / 500 * (0.95f -  (float)controller.ADS)))));
+        mat.translate(new Vector3f(0f, ((VAL / 500) * (0.95f -  (float)controller.ADS)),  ((VAL2 / 500 * (0.95f -  (float)controller.ADS)))).mul(motionUnit));
         mat.rotate(toRadians(adsModifier * VALROT), new Vector3f(1F, 0F, 0F));
 
         /**
          * ACTION GUN BALANCING X / Y
          */
-        mat.translate(new Vector3f((float) (0.1f*GUN_BALANCING_X*Math.cos(Math.PI * RenderParameters.SMOOTH_SWING / 50)) * (1F -  (float)controller.ADS),0,0));
+        mat.translate(new Vector3f((float) (0.1f*GUN_BALANCING_X*Math.cos(Math.PI * RenderParameters.SMOOTH_SWING / 50)) * (1F -  (float)controller.ADS),0,0).mul(motionUnit));
         rotateX-=(GUN_BALANCING_X * 4F) + (float) (GUN_BALANCING_X * Math.sin(Math.PI * RenderParameters.SMOOTH_SWING / 35));
         rotateX-=(float) Math.sin(Math.PI * GUN_BALANCING_X);
         rotateX-=(GUN_BALANCING_X) * 0.4F;
@@ -524,7 +525,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         float springModifier = (float) (0.8f - controller.ADS);
         mat.rotate(toRadians(0.2f * VALSPRINT * springModifier), new Vector3f(1, 0, 0));
         mat.rotate(toRadians(VALSPRINT2 * springModifier), new Vector3f(0, 0, 1));
-        mat.translate(new Vector3f(VALSPRINT * 0.2f * springModifier, 0, VALSPRINT2 * 0.2f * springModifier));
+        mat.translate(new Vector3f(VALSPRINT * 0.2f * springModifier, 0, VALSPRINT2 * 0.2f * springModifier).mul(motionUnit));
 
         customSprintRotation = new Vector3f((config.sprint.sprintRotate.x * (float) controller.SPRINT), (config.sprint.sprintRotate.y * (float) controller.SPRINT), (config.sprint.sprintRotate.z * (float) controller.SPRINT));
         customSprintTranslate = new Vector3f((config.sprint.sprintTranslate.x * (float) controller.SPRINT), (config.sprint.sprintTranslate.y * (float) controller.SPRINT), (config.sprint.sprintTranslate.z * (float) controller.SPRINT));
@@ -586,7 +587,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 hipPosApply.y + customSprintTranslate.y + customAimTranslate.y,
                 hipPosApply.z + customSprintTranslate.z + customAimTranslate.z));
 
-        float renderInsideGunOffset = 5;
+        float renderInsideGunOffset = 5 * motionUnit;
 
         ItemStack sightStack = GunType.getAttachment(item, AttachmentPresetEnum.Sight);
         ItemAttachment sight = null;
@@ -790,9 +791,9 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
             mat.translate(new Vector3f(-currentRecoilZ * config.extra.modelRecoilBackwards * aimFactor * modelBackwardsFactor * aimBackwardsFactor, 0F, 0F));
             mat.translate(new Vector3f(0F, -currentRecoilZ * config.extra.modelRecoilBackwards * modelBackwardsFactor* aimBackwardsFactor * 0.05F , 0F));
             //上下
-            mat.translate(new Vector3f(0f,currentRecoilY * config.extra.modelRecoilUpwards * aimFactor * modelUpwardsFactor * aimUpwardsFactor * 0.025F,0f));
+            mat.translate(new Vector3f(0f,currentRecoilY * config.extra.modelRecoilUpwards * aimFactor * modelUpwardsFactor * aimUpwardsFactor * 0.025F * motionUnit,0f));
             //左右
-            mat.translate(new Vector3f(0f,0f,currentRecoilX * config.extra.modelRecoilShake * 3f * aimFactor * modelShakeFactor * aimShakeFactor * 0.025F));
+            mat.translate(new Vector3f(0f,0f,currentRecoilX * config.extra.modelRecoilShake * 3f * aimFactor * modelShakeFactor * aimShakeFactor * 0.025F * motionUnit));
             
             //旋转
             mat.rotate(toRadians(currentRecoilX * config.extra.modelRecoilShake * 3f * aimFactor * modelShakeFactor * aimShakeFactor * 2f), new Vector3f(0F, 1F, 0F)); // 左右摇摆
@@ -804,7 +805,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
             
             mat.translate(new Vector3f(-(currentRecoilZ) * config.extra.modelRecoilBackwards * aimFactor * modelBackwardsFactor, 0F, 0F));
             mat.translate(new Vector3f(0F, (-(currentRecoilZ) * config.extra.modelRecoilBackwards * modelBackwardsFactor) * 0.05F, 0F));
-            mat.translate(new Vector3f(0F, 0F, sin10 * anim.recoilSide * config.extra.modelRecoilUpwards * modelUpwardsFactor));
+            mat.translate(new Vector3f(0F, 0F, sin10 * anim.recoilSide * config.extra.modelRecoilUpwards * modelUpwardsFactor * motionUnit));
             mat.rotate(toRadians(currentRecoilX * config.extra.modelRecoilUpwards * modelUpwardsFactor), new Vector3f(0F, 0F, 1F));
             mat.rotate(toRadians(5F * sin10 * anim.recoilSide * config.extra.modelRecoilUpwards * modelUpwardsFactor), new Vector3f(0F, 0F, 1F));
             mat.rotate(toRadians((currentRecoilY) * config.extra.modelRecoilUpwards), new Vector3f(0F, 0F, 1F));
@@ -1255,6 +1256,8 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                         if (ammoType.isDynamicAmmo && ammoType.model != null) {
                             int skinIdAmmo = 0;
                             int baseAmmoCount = 0;
+                            ModelAmmo magazine = gltfMagazine(ammoType);
+                            if (magazine != null && !magazine.prepareGltf()) continue;
 
                             if (stackAmmoX.hasTagCompound()) {
                                 if (stackAmmoX.getTagCompound().hasKey("skinId")) {
@@ -1338,6 +1341,10 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                                         }
                                     }
                                     renderAttachment(config, "ammo", ammoType.internalName, item, () -> {
+                                        if (magazine != null) {
+                                            magazine.renderGltfMagazine(defaultBulletFlag.b ? visibleRounds(stackAmmoX) : 0);
+                                            return;
+                                        }
                                         ammoType.model.renderPart("ammoModel", worldScale);
                                         if (defaultBulletFlag.b) {
                                             if (stackAmmoXForBullet.getTagCompound() != null && stackAmmoXForBullet.getTagCompound().hasKey("magcount")) {
@@ -1428,18 +1435,18 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                     GUN_PART_BATCH.add("selector_safe");
                 }
                 if(defaultBulletFlag.b) {
-                    for (int bullet = 0; bullet < currentAmmoCount && bullet < BULLET_MAX_RENDER; bullet++) {
+                    for (int bullet = 0; defaultAmmoFlags[0] && bullet < currentAmmoCount && bullet < BULLET_MAX_RENDER; bullet++) {
                         GUN_PART_BATCH.add("bulletModel_" + bullet);
                     }
                     // Pre: original (pre-reload) bullet count
                     int preAmmoCount = orignalAmmo != null && !orignalAmmo.isEmpty()
                             ? ReloadHelper.getBulletOnMag(orignalAmmo, null)
                             : currentAmmoCount;
-                    for (int bullet = 0; bullet < preAmmoCount && bullet < BULLET_MAX_RENDER; bullet++) {
+                    for (int bullet = 0; defaultAmmoFlags[1] && bullet < preAmmoCount && bullet < BULLET_MAX_RENDER; bullet++) {
                         GUN_PART_BATCH.add("bulletModelPre_" + bullet);
                     }
                     // Post: prognosis (post-reload) bullet count
-                    if (prognosisAmmo != null && !prognosisAmmo.isEmpty()) {
+                    if (defaultAmmoFlags[2] && prognosisAmmo != null && !prognosisAmmo.isEmpty()) {
                         int postAmmoCount = ReloadHelper.getBulletOnMag(prognosisAmmo, null);
                         for (int bullet = 0; bullet < postAmmoCount && bullet < BULLET_MAX_RENDER; bullet++) {
                             GUN_PART_BATCH.add("bulletModelPost_" + bullet);
@@ -1452,8 +1459,8 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                             GUN_PART_BATCH.add("shellModel_" + bullet);
                         }  
                     }
-                    GUN_PART_BATCH.add("bulletModel");
-                    GUN_PART_BATCH.add("bulletModelPre");
+                    if (defaultAmmoFlags[0]) GUN_PART_BATCH.add("bulletModel");
+                    if (defaultAmmoFlags[1]) GUN_PART_BATCH.add("bulletModelPre");
                 }
                 
                 if (controller.shouldRenderAmmo() && defaultAmmoFlag) {
@@ -1802,6 +1809,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                             -(float)aa.z);
                         GlStateManager.rotate(90, 0, 1, 0);
                         applyFlashModelRootOffset(model, config, item);
+                        if (config.metricModel) GlStateManager.scale(motionUnit, motionUnit, motionUnit);
                         drawPostSmoke();
                     });
                 });
@@ -1812,6 +1820,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 config.specialEffect.ejectionGroups.forEach((group) -> {
                     if (group.ejectSmoke) {
                         model.applyGlobalTransformToOther((group.name), () -> {
+                            if (config.metricModel) GlStateManager.scale(motionUnit, motionUnit, motionUnit);
                             drawEjectionSmoke(group.ejectSmokeForce);
                         });
                     }
@@ -1843,13 +1852,16 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 shellEffects[i].mat.get(floatBuffer);
                 floatBuffer.rewind();
                 GlStateManager.multMatrix(floatBuffer);
-                GlStateManager.translate(shellEffects[i].pos.x, shellEffects[i].pos.y, shellEffects[i].pos.z);
+                GlStateManager.translate(shellEffects[i].pos.x * motionUnit, shellEffects[i].pos.y * motionUnit,
+                    shellEffects[i].pos.z * motionUnit);
                 GlStateManager.rotate(shellEffects[i].rot.x, 1, 0, 0);
                 GlStateManager.rotate(shellEffects[i].rot.y, 0, 1, 0);
                 GlStateManager.rotate(shellEffects[i].rot.z, 0, 0, 1);
                 if(shellModel!=null) {
                     bindTexture(shellTexType, shellTexPath);
-                    shellModel.renderPart("shellModel", worldScale);
+                    // The external OBJ shell renderer still uses legacy dimensions.
+                if (config.metricModel) GlStateManager.scale(motionUnit, motionUnit, motionUnit);
+                shellModel.renderPart("shellModel", worldScale);
                 }else {
                     bindTexture(shellTexType, shellTexPath);
                     model.renderPart("shellEffect");
@@ -2448,7 +2460,15 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         }
         RenderElement renderConfigElement = config.thirdPerson.renderElements.get(renderType.serializedName);
         GlStateManager.translate(renderConfigElement.pos.x, renderConfigElement.pos.y, renderConfigElement.pos.z);
-        GlStateManager.scale(1 / 10f, 1 / 10f, 1 / 10f);
+        if (!config.metricModel) {
+            GlStateManager.scale(0.1f, 0.1f, 0.1f);
+        } else if (renderPlayer instanceof RenderPlayer
+                && (renderType == RenderType.PLAYER || renderType == RenderType.PLAYER_OFFHAND)) {
+            // RenderPlayer.preRenderCallback scales all layers by 15/16. Keep the hand pivot,
+            // then undo just this vanilla factor for the weapon and its sampled world nodes.
+            final float removePlayerScale = 16f / 15f;
+            GlStateManager.scale(removePlayerScale, removePlayerScale, removePlayerScale);
+        }
         GlStateManager.scale(renderConfigElement.size.x, renderConfigElement.size.y, renderConfigElement.size.z);
         GlStateManager.rotate(renderConfigElement.rot.y, 0, -1, 0);
         GlStateManager.rotate(renderConfigElement.rot.x, -1, 0, 0);
@@ -2487,6 +2507,19 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
             AtomicShaderCompat.rebindFillAndGunPbr();
         }
         model.renderPartExcept(exceptParts);
+        // The default mask reserves the selectors for a separate draw. The
+        // cached third-person mask is shared by stacks in different fire modes.
+        if (config.metricModel && model.existPart("selector_full") && model.existPart("selector_semi")) {
+            WeaponFireMode mode = GunType.getFireMode(demoStack);
+            if (mode == null && gunType.fireModes != null && gunType.fireModes.length > 0) {
+                mode = gunType.fireModes[0];
+            }
+            if (mode == WeaponFireMode.SEMI) {
+                model.renderPart("selector_semi");
+            } else if (mode == WeaponFireMode.FULL) {
+                model.renderPart("selector_full");
+            }
+        }
         if (atomicFill) {
             AtomicShaderCompat.rebindFillAndGunPbr();
         }
@@ -2577,6 +2610,8 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 ItemAmmo itemAmmo = (ItemAmmo) stackAmmoX.getItem();
                 AmmoType ammoType = itemAmmo.type;
                 if (ammoType.isDynamicAmmo && ammoType.model != null) {
+                    ModelAmmo magazine = gltfMagazine(ammoType);
+                    if (magazine != null && !magazine.prepareGltf()) continue;
                     int skinIdAmmo = 0;
 
                     if (ammoType.sameTextureAsGun) {
@@ -2589,7 +2624,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
 
                     model.applyGlobalTransformToOther("ammoModel", () -> {
                         GlStateManager.pushMatrix();
-                        if (renderAmmo.getTagCompound().hasKey("magcount")) {
+                        if (renderAmmo.hasTagCompound() && renderAmmo.getTagCompound().hasKey("magcount")) {
                             if (config.attachment.containsKey(itemAmmo.type.internalName)) {
                                 if (config.attachment.get(itemAmmo.type.internalName).multiMagazineTransform != null) {
                                     if (renderAmmo.getTagCompound().getInteger("magcount") <= config.attachment
@@ -2612,7 +2647,12 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                             }
                         }
                         ClientProxy.gunEnhancedRenderer.renderAttachment(config, "ammo", ammoType.internalName, () -> {
-                            ammoType.model.renderPart("ammoModel", worldScale);
+                            if (magazine == null) {
+                                ammoType.model.renderPart("ammoModel", worldScale);
+                            } else {
+                                magazine.renderGltfMagazine(defaultBulletFlag.b ? visibleRounds(stackAmmoX) : 0);
+                                defaultBulletFlag.b = false;
+                            }
                         });
                         GlStateManager.popMatrix();
                     });
@@ -3282,6 +3322,18 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         GlStateManager.rotate(transform.rotate.z, 0, 0, 1);
     }
 
+    private static ModelAmmo gltfMagazine(AmmoType ammo) {
+        if (!(ammo.model instanceof ModelAmmo)) return null;
+        ModelAmmo model = (ModelAmmo) ammo.model;
+        return model.isGltf() ? model : null;
+    }
+
+    private static int visibleRounds(ItemStack stack) {
+        if (!stack.hasTagCompound()) return 0;
+        Integer mag = stack.getTagCompound().hasKey("magcount") ? stack.getTagCompound().getInteger("magcount") : null;
+        return Math.min(BULLET_MAX_RENDER, ReloadHelper.getBulletOnMag(stack, mag));
+    }
+
     public void blendTransform(ModelEnhancedGun model, ItemStack gunStack, boolean basicSprint, float time,
             float sprintTime,
             float alpha, String hand, boolean applySprint, boolean skin, float aimTime, float adsAlpha, Runnable runnable) {
@@ -3458,14 +3510,18 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         combined.transformPosition(0f, 0f, 0f, p);
         Vector3f d = new Vector3f();
         combined.transformDirection(1f, 0f, 0f, d);
-        return handSpaceToWorld(p, d, (EntityLivingBase) viewEntity, partialTicks);
+        EntityLivingBase holder = (EntityLivingBase) viewEntity;
+        ItemStack held = holder.getHeldItemMainhand();
+        GunEnhancedRenderConfig cfg = held.getItem() instanceof ItemGun
+                ? GunNodeWorld.renderConfig(((ItemGun) held.getItem()).type) : null;
+        return handSpaceToWorld(p, d, holder, partialTicks, cfg != null && cfg.metricModel);
     }
 
     /** FP hand-space (after loadIdentity + hand mat) → world with yaw-safe camera basis. */
     @SideOnly(Side.CLIENT)
     private static GunNodeWorld.NodePose handSpaceToWorld(Vector3f p, Vector3f d, EntityLivingBase living,
-            float partialTicks) {
-        final double scale = sizeFactor / 10.0;
+            float partialTicks, boolean metricModel) {
+        final double scale = metricModel ? 1.0 : sizeFactor / 10.0;
         Vec3d eye = living.getPositionEyes(partialTicks);
         Vec3d[] basis = GunNodeWorld.yawSafeCameraBasis(living, partialTicks, false);
         Vec3d right = basis[0];
@@ -3483,13 +3539,13 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
 
     /** Sample pose from the live GL modelview (call inside the render-stack node depth). */
     @SideOnly(Side.CLIENT)
-    private static GunNodeWorld.NodePose sampleMvPoseFirstPerson(EntityLivingBase viewEntity, float partialTicks) {
+    private static GunNodeWorld.NodePose sampleMvPoseFirstPerson(EntityLivingBase viewEntity, float partialTicks, boolean metricModel) {
         Matrix4f mv = readCurrentGlModelview();
         Vector3f p = new Vector3f();
         mv.transformPosition(0f, 0f, 0f, p);
         Vector3f d = new Vector3f();
         mv.transformDirection(1f, 0f, 0f, d);
-        return handSpaceToWorld(p, d, viewEntity, partialTicks);
+        return handSpaceToWorld(p, d, viewEntity, partialTicks, metricModel);
     }
 
     /**
@@ -3744,7 +3800,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                     if (!(viewEnt instanceof EntityLivingBase)) {
                         return;
                     }
-                    pose = sampleMvPoseFirstPerson((EntityLivingBase) viewEnt, pt);
+                    pose = sampleMvPoseFirstPerson((EntityLivingBase) viewEnt, pt, config.metricModel);
                     if (pose != null && pose.pos != null) {
                         GunNodeWorld.putFpCache(holder, ref, pose.pos, pose.dir);
                     }
@@ -4163,8 +4219,21 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         if (!attModel.isGltf() || !attModel.existPart(nodeName)) {
             return null;
         }
-        String binding = GunEnhancedRenderConfig.resolveAttachmentBinding(config, slot.typeName, attType.internalName);
-        Matrix4f mat = new Matrix4f(gunModel.getGlobalTransform(binding));
+        Matrix4f mat = attachmentMountMatrix(gunModel, config, gunStack, slot, attType.internalName);
+        mat.mul(attModel.getGlobalTransform(nodeName));
+        return mat.getTranslation(new Vector3f());
+    }
+
+    /** Model space, before presentation (GUI pivot or hand transform). Also handles an empty slot. */
+    public Matrix4f attachmentMountMatrix(ModelEnhancedGun gunModel, GunEnhancedRenderConfig config,
+            ItemStack gunStack, AttachmentPresetEnum slot, @Nullable String internalName) {
+        String binding = GunEnhancedRenderConfig.resolveAttachmentBinding(config, slot.typeName, internalName);
+        return appendAttachmentTransforms(new Matrix4f(gunModel.getGlobalTransform(binding)),
+                config, gunStack, slot, internalName);
+    }
+
+    private Matrix4f appendAttachmentTransforms(Matrix4f mat, GunEnhancedRenderConfig config,
+            ItemStack gunStack, AttachmentPresetEnum slot, @Nullable String internalName) {
         String handguardName = null;
         ItemStack hg = GunType.getAttachment(gunStack, AttachmentPresetEnum.Handguard);
         if (hg != null && hg.getItem() instanceof ItemAttachment) {
@@ -4180,20 +4249,17 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                 }
             }
         }
-        if (config.attachment.containsKey(attType.internalName)) {
-            mulConfigTransform(mat, config.attachment.get(attType.internalName));
+        if (internalName != null && config.attachment.containsKey(internalName)) {
+            mulConfigTransform(mat, config.attachment.get(internalName));
             if (handguardName != null) {
-                GunEnhancedRenderConfig.HandguardInfluence hi = config.attachment.get(attType.internalName).handguardInfluence
+                GunEnhancedRenderConfig.HandguardInfluence hi = config.attachment.get(internalName).handguardInfluence
                         .get(handguardName);
                 if (hi != null) {
                     mulConfigTransform(mat, hi);
                 }
             }
         }
-        mat.mul(attModel.getGlobalTransform(nodeName));
-        Vector3f out = new Vector3f();
-        mat.getTranslation(out);
-        return out;
+        return mat;
     }
 
     /** Same order as {@link #applyTransform}: translate → scale → rotate Y/X/Z (degrees). */

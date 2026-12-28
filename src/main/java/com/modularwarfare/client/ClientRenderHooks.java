@@ -12,6 +12,7 @@ import com.modularwarfare.client.fpp.basic.models.objects.CustomItemRenderType;
 import com.modularwarfare.client.fpp.basic.models.objects.CustomItemRenderer;
 import com.modularwarfare.client.fpp.basic.renderers.*;
 import com.modularwarfare.client.fpp.enhanced.animation.EnhancedStateMachine;
+import com.modularwarfare.client.fpp.enhanced.configs.GunEnhancedRenderConfig;
 import com.modularwarfare.client.fpp.enhanced.configs.RenderType;
 import com.modularwarfare.client.fpp.enhanced.renderers.RenderGrenadeEnhanced;
 import com.modularwarfare.client.fpp.enhanced.renderers.RenderGunEnhanced;
@@ -643,9 +644,16 @@ public class ClientRenderHooks {
                 GlStateManager.loadIdentity();
                 
                 float zFar=2*farPlaneDistance;
-                Project.gluPerspective(fov, (float)mc.displayWidth / (float)mc.displayHeight, 0.00001F, zFar);
-                GlStateManager.scale(ModConfig.INSTANCE.hud.projectionScale.x, ModConfig.INSTANCE.hud.projectionScale.y,
-                    ModConfig.INSTANCE.hud.projectionScale.z);
+                boolean metricHand = type instanceof GunType && type.enhancedModel != null
+                        && type.enhancedModel.config instanceof GunEnhancedRenderConfig
+                        && ((GunEnhancedRenderConfig) type.enhancedModel.config).metricModel;
+                // A metre-scale hand needs a sensible near plane for precise depth on closely stacked parts.
+                Project.gluPerspective(fov, (float)mc.displayWidth / (float)mc.displayHeight,
+                        metricHand ? 0.002F : 0.00001F, zFar);
+                float projectionZ = ModConfig.INSTANCE.hud.projectionScale.z;
+                float divisor = metricHand && projectionZ > 0F ? projectionZ : 1F;
+                GlStateManager.scale(ModConfig.INSTANCE.hud.projectionScale.x / divisor,
+                        ModConfig.INSTANCE.hud.projectionScale.y / divisor, projectionZ / divisor);
                 GlStateManager.matrixMode(GL11.GL_MODELVIEW);
                 GlStateManager.pushMatrix();
                 GlStateManager.loadIdentity();

@@ -554,47 +554,54 @@ public class GuiGunModify extends GuiScreen {
 						attConfig = config.attachment.get(attachmentInternalName);
 					}
 
-					boolean bindingOverride = GunEnhancedRenderConfig.isAttachmentBindingOverride(config,
-							attachment.typeName, attachmentInternalName);
-					String slotBinding = GunEnhancedRenderConfig.resolveAttachmentBinding(config,
-							attachment.typeName, attachmentInternalName);
+					if (config.metricModel) {
+						// ProjectionHelper captured the model matrix including the GUI pivot.
+						org.joml.Matrix4f mount = ClientProxy.gunEnhancedRenderer.attachmentMountMatrix(
+								modelEnhanced, config, itemstack, attachment, attachmentInternalName);
+						partTranslate = new Vector3f(mount.m30(), mount.m31(), mount.m32());
+					} else {
+						boolean bindingOverride = GunEnhancedRenderConfig.isAttachmentBindingOverride(config,
+								attachment.typeName, attachmentInternalName);
+						String slotBinding = GunEnhancedRenderConfig.resolveAttachmentBinding(config,
+								attachment.typeName, attachmentInternalName);
 
-					org.joml.Vector3f bindingPos = new org.joml.Vector3f(0, 0, 0);
-					if (modelEnhanced != null && modelEnhanced.existPart(slotBinding)) {
-						modelEnhanced.getGlobalTransform(slotBinding).getTranslation(bindingPos);
-					}
-					partTranslate = new Vector3f(bindingPos.x, bindingPos.y, bindingPos.z);
+						org.joml.Vector3f bindingPos = new org.joml.Vector3f(0, 0, 0);
+						if (modelEnhanced != null && modelEnhanced.existPart(slotBinding)) {
+							modelEnhanced.getGlobalTransform(slotBinding).getTranslation(bindingPos);
+						}
+						partTranslate = new Vector3f(bindingPos.x, bindingPos.y, bindingPos.z);
 
-					if (bindingOverride && attConfig != null) {
-						partTranslate.x += attConfig.translate.x;
-						partTranslate.y += attConfig.translate.y;
-						partTranslate.z += attConfig.translate.z;
-					} else if (ag != null) {
-						partTranslate.x += ag.translate.x;
-						partTranslate.y += ag.translate.y;
-						partTranslate.z += ag.translate.z;
-					}
+						if (bindingOverride && attConfig != null) {
+							partTranslate.x += attConfig.translate.x;
+							partTranslate.y += attConfig.translate.y;
+							partTranslate.z += attConfig.translate.z;
+						} else if (ag != null) {
+							partTranslate.x += ag.translate.x;
+							partTranslate.y += ag.translate.y;
+							partTranslate.z += ag.translate.z;
+						}
 
-					// handguardInfluence: group applies when not on per-attachment binding override
-					if (!bindingOverride && ag != null && handguardName != null
-							&& ag.handguardInfluence.containsKey(handguardName)) {
-						GunEnhancedRenderConfig.HandguardInfluence influence = ag.handguardInfluence.get(handguardName);
-						partTranslate.x += influence.translate.x;
-						partTranslate.y += influence.translate.y;
-						partTranslate.z += influence.translate.z;
-					}
-					if (attConfig != null && handguardName != null
-							&& attConfig.handguardInfluence.containsKey(handguardName)) {
-						GunEnhancedRenderConfig.HandguardInfluence influence = attConfig.handguardInfluence.get(handguardName);
-						partTranslate.x += influence.translate.x;
-						partTranslate.y += influence.translate.y;
-						partTranslate.z += influence.translate.z;
-					}
+						// handguardInfluence: group applies when not on per-attachment binding override
+						if (!bindingOverride && ag != null && handguardName != null
+								&& ag.handguardInfluence.containsKey(handguardName)) {
+							GunEnhancedRenderConfig.HandguardInfluence influence = ag.handguardInfluence.get(handguardName);
+							partTranslate.x += influence.translate.x;
+							partTranslate.y += influence.translate.y;
+							partTranslate.z += influence.translate.z;
+						}
+						if (attConfig != null && handguardName != null
+								&& attConfig.handguardInfluence.containsKey(handguardName)) {
+							GunEnhancedRenderConfig.HandguardInfluence influence = attConfig.handguardInfluence.get(handguardName);
+							partTranslate.x += influence.translate.x;
+							partTranslate.y += influence.translate.y;
+							partTranslate.z += influence.translate.z;
+						}
 
-					// 模型渲染时 translate(-guiPoint)，槽位点需加回以对齐
-					partTranslate.x += guiPointOffset.x;
-					partTranslate.y += guiPointOffset.y;
-					partTranslate.z += guiPointOffset.z;
+						// 模型渲染时 translate(-guiPoint)，槽位点需加回以对齐
+						partTranslate.x += guiPointOffset.x;
+						partTranslate.y += guiPointOffset.y;
+						partTranslate.z += guiPointOffset.z;
+					}
 				}
 //				if (attachment.typeName.equals("stock")) {
 //					///////// warning magic number!!!!!!!!!114514
@@ -1119,7 +1126,7 @@ public class GuiGunModify extends GuiScreen {
 			// GlStateManager.rotate(180, 0, 1, 0);
 
 			
-			scale = 70*config.extra.modelGuiScale * sFactor / scaledresolution.getScaleFactor();
+			scale = (config.metricModel ? 800f : 70f) * config.extra.modelGuiScale * sFactor / scaledresolution.getScaleFactor();
 			double centerOffsetY = config.extra.modelGuiRotateCenter.x;//-8
 			double centerOffsetX = config.extra.modelGuiRotateCenter.y;//12
 			// GlStateManager.translate(-25, 15, 0);
