@@ -65,6 +65,9 @@ public class AttachmentRenderConfig {
         // 后坐力影响瞄准贴图位置的系数
         public float recoilOverlayFactor = 1.0f;
 
+        // FOV optics can project the enhanced aim axis. The legacy pixel factor remains the fallback.
+        public boolean alignRecoilToRay = false;
+
         /**
          * Atomic secondary RT max edge (px). Larger = sharper mirror. {@code 0} = auto
          * {@code clamp(min(displayW,displayH), 256, 1024)}. Zoom still uses {@link #fovZoom}

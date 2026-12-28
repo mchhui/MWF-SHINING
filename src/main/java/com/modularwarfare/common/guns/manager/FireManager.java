@@ -581,7 +581,8 @@ public class FireManager {
                 gunStack.getTagCompound().setInteger("shotsremaining", shotCount);
             }
 
-            ClientTickHandler.playerNextTime.put(entityPlayer.getUniqueID(), System.currentTimeMillis() + (long)((60f * 1000 / gunType.roundsPerMin) / PlayerStateManager.clientPlayerState.roundsPerMinFactor / PlayerStateManager.clientPlayerState.devetionRoundsPerMinFactor));
+            long cooldownMs = (long)((60f * 1000 / gunType.roundsPerMin) / PlayerStateManager.clientPlayerState.roundsPerMinFactor / PlayerStateManager.clientPlayerState.devetionRoundsPerMinFactor);
+            ClientTickHandler.playerNextTime.put(entityPlayer.getUniqueID(), System.currentTimeMillis() + cooldownMs);
 
             if ((gunType.dropBulletCasing)) {
                 /**
@@ -723,6 +724,7 @@ public class FireManager {
             } else {
                 RenderParameters.playerRecoilYaw -= offsetYaw;
             }
+            RenderParameters.startRecoilImpulse(cooldownMs);
             RenderParameters.playerAntiRecoilFactor = gunType.antiRecoilFactor;
             RenderParameters.playerAntiRecoilStartTime = gunType.antiRecoilStartTime;
             RenderParameters.antiRecoilPitch = 0;

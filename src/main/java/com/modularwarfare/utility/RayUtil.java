@@ -67,6 +67,21 @@ public class RayUtil {
         currentBulletIndex = 0;
     }
     
+    /** The deterministic centre of the enhanced client ray. Zero spread has no RNG or aim-state side effects. */
+    public static Vec3d enhancedAimDirection(float pitch, float yaw, double spreadX, double spreadY) {
+        return enhancedAimDirection(pitch, yaw, spreadX, spreadY,
+                RenderParameters.playerRecoilYaw, RenderParameters.playerRecoilPitch);
+    }
+
+    public static Vec3d enhancedAimDirection(float pitch, float yaw, double spreadX, double spreadY,
+            float recoilYaw, float recoilPitch) {
+        double x = spreadX + recoilYaw * 0.5f;
+        double y = spreadY + recoilPitch * 0.5f;
+        return new Vec3d(x, y, 100).normalize()
+                .rotatePitch((float) (-pitch * Math.PI / 180))
+                .rotateYaw((float) (-yaw * Math.PI / 180));
+    }
+
     public static Vec3d getGunAccuracy(float pitch, float yaw, final float accuracy, final Random rand, EntityLivingBase entity) {
         if(Minecraft.getMinecraft() != null && Minecraft.getMinecraft().world != null && Minecraft.getMinecraft().world.isRemote && entity instanceof EntityPlayer) {
             EntityPlayer player = (EntityPlayer) entity;
@@ -130,12 +145,7 @@ public class RayUtil {
                     aimPoint.currentX = aimPoint.startX + (aimPoint.targetX - aimPoint.startX) * moveProgress;
                     aimPoint.currentY = aimPoint.startY + (aimPoint.targetY - aimPoint.startY) * moveProgress;
                             
-                    double finalX = aimPoint.currentX + RenderParameters.playerRecoilYaw * 0.5f;
-                    double finalY = aimPoint.currentY + RenderParameters.playerRecoilPitch * 0.5f;
-                            
-                    Vec3d vec3d = new Vec3d(finalX, finalY, 100).normalize();
-                    return vec3d.rotatePitch((float)(-pitch * Math.PI / 180))
-                                  .rotateYaw((float)(-yaw * Math.PI / 180));
+                    return enhancedAimDirection(pitch, yaw, aimPoint.currentX, aimPoint.currentY);
                 }
             }
         }

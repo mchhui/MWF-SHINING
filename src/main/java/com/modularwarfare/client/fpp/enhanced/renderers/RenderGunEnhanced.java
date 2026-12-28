@@ -959,6 +959,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         //model.updateAnimation(controller.getTime(),false);
         
         final ItemAttachment sightRendering=sight;
+        final boolean liveLens = ScopeUtils.useLiveLens(controller.ADS);
 
         boolean glowMode=ObjModelRenderer.glowTxtureMode;
         ObjModelRenderer.glowTxtureMode=true;
@@ -966,7 +967,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         if (sightRendering != null) {
             blendTransform(model, item, !config.animations.containsKey(AnimationType.SPRINT), controller.getTime(),
                 controller.getSprintTime(), (float)controller.SPRINT, "sprint_righthand", applySprint, true, controller.getAimTime(), (float)controller.ADS, () -> {
-                    if (isRenderHand0 && controller.ADS > 0) {
+                    if (isRenderHand0 && liveLens) {
                         String binding = GunEnhancedRenderConfig.resolveAttachmentBinding(config,
                                 AttachmentPresetEnum.Sight.typeName, sightRendering.type.internalName);
                         model.applyGlobalTransformToOther(binding, () -> {
@@ -1531,7 +1532,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
                                     if(attachment==AttachmentPresetEnum.Sight) {
                                         if (!ScopeUtils.isIndsideGunRendering
                                                 && attachmentType.sight.modeType.isMirror) {
-                                            final boolean aiming = controller.ADS > 0;
+                                            final boolean aiming = liveLens;
                                             if (atomicFill) {
                                                 if (!aiming) {
                                                     drawSightOverlayModelIntoFill(attachmentType, attachmentModel,
@@ -1883,7 +1884,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
             }  
         }
         
-        if(sightRendering!=null) {
+        if(sightRendering!=null && liveLens) {
             if (!ScopeUtils.isIndsideGunRendering) {
                 if(!sightRendering.type.sight.modeType.isPIP) {
                     if (!OptifineHelper.isShadersEnabled()) {
@@ -3058,13 +3059,10 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         if (!attachmentType.sight.modeType.isMirror) {
             return;
         }
-        if (ClientProxy.scopeUtils.blurFramebuffer == null) {
-            return;
-        }
         if (Minecraft.getMinecraft().world == null) {
             return;
         }
-        if (isAiming) {
+        if (isAiming && ClientProxy.scopeUtils.blurFramebuffer != null) {
             renderScopeGlassAiming(attachmentType, modelAttachment, worldScale);
         } else {
             renderScopeOverlayHipfire(attachmentType, modelAttachment, worldScale);
@@ -3117,13 +3115,7 @@ public class RenderGunEnhanced extends CustomItemRendererEnhanced {
         GlStateManager.depthFunc(GL11.GL_LEQUAL);
 
         Minecraft mc = Minecraft.getMinecraft();
-        float alpha = 1 - adsSwitch;
-
-        if (alpha > 0.2) {
-            alpha = 1;
-        } else {
-            alpha /= 0.2f;
-        }
+        float alpha = MathHelper.clamp((1f - adsSwitch) / ScopeUtils.LENS_FADE, 0f, 1f);
         GL20.glUseProgram(Programs.normalProgram);
         GL11.glPushMatrix();
         int tex = ClientProxy.scopeUtils.blurFramebuffer.framebufferTexture;

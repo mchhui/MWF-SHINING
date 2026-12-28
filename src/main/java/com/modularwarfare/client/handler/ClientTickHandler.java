@@ -134,6 +134,7 @@ public final class ClientTickHandler {
             case START: {
                 //System.out.println(ClientTickHandler.reloadEnhancedPrognosisAmmoRendering);
                 FlashlightLightSync.tick();
+                RenderParameters.beginRecoilFrame(event.renderTickTime);
                 float renderTick = event.renderTickTime;
                 renderTick *= 60.0F / Minecraft.getDebugFPS();
                 StateEntry.smoothing = renderTick;
@@ -515,17 +516,8 @@ public final class ClientTickHandler {
     private static void doRecoil(EntityPlayerSP player) {
         ItemStack stack = player.getHeldItemMainhand();
         
-        // 保存上一帧的后坐力值用于插值
-        RenderParameters.playerRecoilPitch_LAST = RenderParameters.playerRecoilPitch;
-        RenderParameters.playerRecoilYaw_LAST = RenderParameters.playerRecoilYaw;
-        
-        if (playerRecoilPitch != 0.f)
-            playerRecoilPitch *= 0.8F;
+        RenderParameters.decayRecoil();
 
-        if (playerRecoilYaw != 0.f)
-            playerRecoilYaw *= 0.8F;
-
-        
         if (stack != null && stack.getItem() instanceof ItemGun) {
             ItemGun itemGun = (ItemGun) stack.getItem();
             GunType gunType = itemGun.type;

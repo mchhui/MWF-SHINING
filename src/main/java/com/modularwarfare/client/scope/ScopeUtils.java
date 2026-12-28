@@ -16,6 +16,8 @@ import com.modularwarfare.common.guns.*;
 import com.modularwarfare.common.textures.TextureType;
 import com.modularwarfare.mixin.client.accessor.IShaderGroup;
 import com.modularwarfare.utility.OptifineHelper;
+import com.modularwarfare.utility.RayUtil;
+import net.minecraft.util.math.Vec3d;
 import com.modularwarfare.client.handler.SensitivityHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
@@ -89,6 +91,14 @@ public class ScopeUtils {
     private static int lastGbuffersFormat0;
     
     public static boolean isIndsideGunRendering=false;
+
+    // Keep the physical lens until its existing final-fifth fade actually starts.
+    // Depth, geometry and the HUD must use the same transition on both edges.
+    public static final float LENS_FADE = 0.2f;
+    public static boolean useLiveLens(double ads) {
+        return ads > 1F - LENS_FADE && ClientProxy.scopeUtils != null
+                && ClientProxy.scopeUtils.blurFramebuffer != null;
+    }
     
     // PIP降频渲染计数器
     private int pipFrameCounter = 0;
@@ -371,6 +381,8 @@ public class ScopeUtils {
             if (GunType.getAttachment(mc.player.getHeldItemMainhand(), AttachmentPresetEnum.Sight) != null) {
                 final ItemAttachment itemAttachment = (ItemAttachment) GunType.getAttachment(mc.player.getHeldItemMainhand(), AttachmentPresetEnum.Sight).getItem();
                 if(itemAttachment.type.sight.modeType.isPIP) {
+                    if (((ItemGun) stack.getItem()).type.animationType == WeaponAnimationType.ENHANCED
+                            && !useLiveLens(RenderParameters.adsSwitch)) return;
                     renderPostScope(event.getPartialTicks(),false,true,true, 1 );
                     GlStateManager.enableDepth();
                     GlStateManager.disableAlpha();
@@ -381,6 +393,51 @@ public class ScopeUtils {
         }
     }
     
+    // ActiveRenderInfo holds the world pass matrices, even while the hand and HUD use
+    // their own projections. Read through duplicates without moving Minecraft's buffer cursors.
+    private static final class WorldView {
+        static final FloatBuffer view = matrix("MODELVIEW", "field_178812_b");
+        static final FloatBuffer projection = matrix("PROJECTION", "field_178813_c");
+
+        private static FloatBuffer matrix(String name, String srg) {
+            try {
+                FloatBuffer value = ReflectionHelper.getPrivateValue(ActiveRenderInfo.class, null, name, srg);
+                FloatBuffer result = value.asReadOnlyBuffer();
+                result.rewind();
+                return result;
+            } catch (RuntimeException ex) {
+                ModularWarfare.LOGGER.warn("Cannot read ActiveRenderInfo.{} for FOV optics", name, ex);
+                return null;
+            }
+        }
+    }
+
+    private final org.joml.Matrix4f aimMatrix = new org.joml.Matrix4f();
+    private final org.joml.Vector4f aimClip = new org.joml.Vector4f();
+    private final org.joml.Vector2f opticRecoil = new org.joml.Vector2f();
+    private float aimOffsetX, aimOffsetY;
+
+    private boolean projectRecoil(float partialTicks, ScaledResolution resolution) {
+        if (WorldView.view == null || WorldView.projection == null || mc.getRenderViewEntity() != mc.player)
+            return false;
+        // Match GunKickManager.updateForced. Direction only, so there is no parallax
+        // from the animated gun, no second ray cast, and no sampling of random spread.
+        float pitch = mc.player.prevRotationPitch + (mc.player.rotationPitch - mc.player.prevRotationPitch) * partialTicks;
+        float yaw = mc.player.prevRotationYaw + (mc.player.rotationYaw - mc.player.prevRotationYaw) * partialTicks;
+        RenderParameters.sampleOpticRecoil(partialTicks, opticRecoil);
+        Vec3d ray = RayUtil.enhancedAimDirection(pitch, yaw, 0.0, 0.0, opticRecoil.x, opticRecoil.y);
+        aimClip.set((float) ray.x, (float) ray.y, (float) ray.z, 0f);
+        aimMatrix.set(WorldView.view).transform(aimClip);
+        aimMatrix.set(WorldView.projection).transform(aimClip);
+        if (!(aimClip.w > 1e-5f)) return false;
+        float x = aimClip.x / aimClip.w;
+        float y = aimClip.y / aimClip.w;
+        if (!Float.isFinite(x) || !Float.isFinite(y) || Math.abs(x) > 1 || Math.abs(y) > 1) return false;
+        aimOffsetX = x * 0.5f * resolution.getScaledWidth();
+        aimOffsetY = -y * 0.5f * resolution.getScaledHeight();
+        return true;
+    }
+
     public void renderPostScope(float renderTickTime,boolean isDepthMode,boolean isInsideRendering,boolean isOverlayRendering,float alpha) {
         if (RenderParameters.adsSwitch > 0  && mc.gameSettings.thirdPersonView == 0) {
             ScaledResolution resolution = new ScaledResolution(mc);
@@ -439,6 +496,10 @@ public class ScopeUtils {
             GlStateManager.enableBlend();
             
             Sight config=((ModelAttachment)attachment.type.model).config.sight;
+            ItemStack heldGun = mc.player.getHeldItemMainhand();
+            boolean projected = config.alignRecoilToRay && !attachment.type.sight.modeType.isPIP
+                    && heldGun.getItem() instanceof ItemGun && ((ItemGun) heldGun.getItem()).type.useEnhancedAiming
+                    && projectRecoil(ClientProxy.renderHooks.partialTicks, resolution);
             
             GlStateManager.pushMatrix();
             GlStateManager.color(1, 1, 1, 1);
@@ -455,6 +516,10 @@ public class ScopeUtils {
             GlStateManager.depthMask(false);
             GL20.glUseProgram(Programs.scopeBorderProgram);
             GL20.glUniform2f(GL20.glGetUniformLocation(Programs.scopeBorderProgram, "size"), mc.displayWidth,mc.displayHeight);
+            // The mirror texture is vertically flipped relative to GUI coordinates.
+            GL20.glUniform2f(GL20.glGetUniformLocation(Programs.scopeBorderProgram, "centreOffset"),
+                    projected ? aimOffsetX / resolution.getScaledWidth() : 0f,
+                    projected ? -aimOffsetY / resolution.getScaledHeight() : 0f);
             GL20.glUniform1f(GL20.glGetUniformLocation(Programs.scopeBorderProgram, "maskRange"), config.uniformMaskRange);
             GL20.glUniform1f(GL20.glGetUniformLocation(Programs.scopeBorderProgram, "drawRange"), config.uniformDrawRange);
             GL20.glUniform1f(GL20.glGetUniformLocation(Programs.scopeBorderProgram, "strength"), config.uniformStrength);
@@ -498,8 +563,6 @@ public class ScopeUtils {
             GlStateManager.pushMatrix();
             
 
-            float displayCenterX = mc.displayWidth / 2f;
-            float displayCenterY = mc.displayHeight / 2f;
             float physicalWidth = config.maskSize * mc.displayHeight;
             float physicalHeight = config.maskSize * mc.displayHeight;
             
@@ -517,22 +580,17 @@ public class ScopeUtils {
             float interpolatedRecoilYaw = RenderParameters.playerRecoilYaw_LAST + 
                 (RenderParameters.playerRecoilYaw - RenderParameters.playerRecoilYaw_LAST) * partialTicks;
             
-            // 计算倾斜角度的弧度值
-            float rotateRad = (float)Math.toRadians(CROSS_ROTATE);
-            
-            float recoilFactor = config.recoilOverlayFactor != 1.0f ? config.recoilOverlayFactor : config.fovZoom;
-            float recoilBaseX = (float)(interpolatedRecoilYaw * Math.cos(rotateRad) - interpolatedRecoilPitch * Math.sin(rotateRad)) * recoilFactor;
-            float recoilBaseY = (float)(interpolatedRecoilYaw * Math.sin(rotateRad) + interpolatedRecoilPitch * Math.cos(rotateRad)) * recoilFactor;
-            
-            // 标准化到 scaleFactor=4（自动模式基准）
-            float recoilScale = 4.0f / scaleFactor;
-            
-            float recoilOffsetX = recoilBaseX * recoilScale;
-            float recoilOffsetY = recoilBaseY * recoilScale;
-            
-            GlStateManager.translate(recoilOffsetX, -recoilOffsetY, 0);
+            if (!projected) {
+                float rotateRad = (float) Math.toRadians(CROSS_ROTATE);
+                float recoilFactor = config.recoilOverlayFactor != 1.0f ? config.recoilOverlayFactor : config.fovZoom;
+                float recoilScale = 4.0f / scaleFactor;
+                aimOffsetX = (float)(interpolatedRecoilYaw * Math.cos(rotateRad) - interpolatedRecoilPitch * Math.sin(rotateRad)) * recoilFactor * recoilScale;
+                aimOffsetY = -(float)(interpolatedRecoilYaw * Math.sin(rotateRad) + interpolatedRecoilPitch * Math.cos(rotateRad)) * recoilFactor * recoilScale;
+            }
+            GlStateManager.translate(aimOffsetX, aimOffsetY, 0);
             GlStateManager.rotate(CROSS_ROTATE,0,0,1);
-            GlStateManager.translate(-width/2f, -height/2f, 0);
+            // The blit takes whole GUI units. Centre the same dimensions that will be drawn.
+            GlStateManager.translate(-(projected ? (int)width : width)/2f, -(projected ? (int)height : height)/2f, 0);
             ClientProxy.gunStaticRenderer.bindTexture("mask", config.maskTexture);
             ClientProxy.scopeUtils.drawScaledCustomSizeModalRectFlipY(0, 0, 0, 0, 1, 1,(int)width,(int)height, 1, 1);
             
@@ -557,19 +615,20 @@ public class ScopeUtils {
                 
                 int overlaySize = (int) (baseSize * heightScale * (baseScaleFactor / scaleFactor));
                 
-                float scale = Math.abs(interpolatedRecoilYaw) + Math.abs(interpolatedRecoilPitch);
+                float scale = projected ? Math.abs(opticRecoil.x) + Math.abs(opticRecoil.y)
+                        : Math.abs(interpolatedRecoilYaw) + Math.abs(interpolatedRecoilPitch);
                 scale *= config.factorCrossScale;
                 overlaySize = (int) (((overlaySize * (1 + (scale > 0.8 ? scale : 0) * 0.2))) * config.rectileScale);
                 
                 GlStateManager.translate(resolution.getScaledWidth()/2f, resolution.getScaledHeight()/2f, 0);
                 
+                // For projected sights both centres move in screen space before roll.
+                if (projected) GlStateManager.translate(aimOffsetX, aimOffsetY, 0);
                 if (!attachment.type.sight.plumbCrossHair) {
                     GlStateManager.rotate(CROSS_ROTATE, 0, 0, 1);
                 }
-                
                 GlStateManager.translate(-overlaySize, -overlaySize, 0);
-                
-                GlStateManager.translate(recoilOffsetX, -recoilOffsetY, 0);
+                if (!projected) GlStateManager.translate(aimOffsetX, aimOffsetY, 0);
                 
                 for (TextureType overlayType : clippedOverlays) {
                     if (overlayType.resourceLocations != null && !overlayType.resourceLocations.isEmpty()) {
